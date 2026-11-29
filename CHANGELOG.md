@@ -7,7 +7,8 @@ Updates the SDK to the public API contract 0.4.0 (111 operations, `spec/openapi.
 ### Added (17 operations)
 
 - **NF-e and NFC-e on the invoice routes.** `invoices.create` accepts `type: "nfe"` or `"nfce"` and answers `Types::NfeAccepted` (or `Types::NfceOfflineAccepted` for an NFC-e issued in contingency). New: `invoices.validate` (dry-run, `include_xml:`), `get_by_external_id`, `resubmit`, `correct` (correction letter, CC-e), `discard`, `sync`, `list_inutilizations`, `create_inutilization` and `number_gaps`.
-- `companies.nfe_settings` and `companies.update_nfe_settings`.
+- `companies.nfe_settings` (with `check: "sefaz"` for the live readiness) and `companies.update_nfe_settings`.
+- On the 409 `EXTERNAL_ID_AMBIGUOUS` of `get_by_external_id`, `error.details` is the list of matching notes (`id`, `type`, `status`, `createdAt`).
 - `dps_sequence.check` and `dps_sequence.confirm` (check the DPS numbering against the national portal).
 - `integration_operations.list_pending`, `get`, `ignore` and `resolve`.
 - **Types.** Request types (leave out what you do not set): `NfeRequest`, `NfceRequest`, `NfeItem`, `NfeItemTax`, `NfeRecipient`, `NfceRecipient`, `NfeAddress`, `NfePayment`, `NfeCard`, `ProductCalculateRequest`, `InutilizationRequest`. Response types: `Nfe`, `NfeAccepted`, `NfceOfflineAccepted`, `NfeEvent`, `NfeTimelineEntry`, `NfeError`, `FiscalWarning`, `NfeValidation`, `NfeInutilization`, `NfeNumberGap`, `NfeSettings`, `NfeReadiness`, `DpsNumberingCheck`, `InvoiceSummary`, `OverviewNfeItem`, `CustomerAddress`, `IntegrationOperationDetail`, `IntegrationOperationResolved`.

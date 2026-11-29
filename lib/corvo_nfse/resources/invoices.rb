@@ -222,7 +222,7 @@ module CorvoNfse
       end
 
       # Fix an NF-e or NFC-e in "rejected" and send it again (same body as
-      # +create+, with +type+). It keeps the number and draws a new key. The
+      # +create+ without +type+: the note keeps its own). It keeps the number and draws a new key. The
       # result is a Types::NfeAccepted (202, or 200 with +replayed+).
       def resubmit(id, params)
         @t.request("PUT", "/invoices/#{Util.enc(id)}", json: params, type: Types::NfeAccepted)

@@ -97,10 +97,18 @@ RSpec.describe "resources added in API contract 0.4.0" do
       expect(data.type).to eq("nfce")
 
       stub_request(:get, "#{BASE_URL}/v1/invoices/external/dup")
-        .to_return(status: 409, body: { statusCode: 409, code: "EXTERNAL_ID_AMBIGUOUS", message: "many" }.to_json, headers: json_headers)
+        .to_return(status: 409, body: {
+          statusCode: 409, code: "EXTERNAL_ID_AMBIGUOUS", message: "many",
+          details: [
+            { id: "a-1", type: "nfe", status: "authorized", createdAt: "2026-11-01T10:00:00.000Z" },
+            { id: "a-2", type: "nfse", status: "issued", createdAt: "2026-11-02T10:00:00.000Z" }
+          ]
+        }.to_json, headers: json_headers)
       data, error = client.invoices.get_by_external_id("dup")
       expect(data).to be_nil
       expect(error.code).to eq("EXTERNAL_ID_AMBIGUOUS")
+      expect(error.details.map { |m| m["id"] }).to eq(%w[a-1 a-2])
+      expect(error.details.first).to include("type" => "nfe", "status" => "authorized", "createdAt" => "2026-11-01T10:00:00.000Z")
     end
 
     it "list maps by type and sends type, origin and externalId" do
@@ -174,7 +182,7 @@ RSpec.describe "resources added in API contract 0.4.0" do
     it "resubmit, discard and sync" do
       stub_request(:put, "#{BASE_URL}/v1/invoices/nfe_1")
         .to_return(status: 200, body: body_of({ type: "nfe", id: "nfe_1", status: "queued", replayed: true }), headers: json_headers)
-      data, = client.invoices.resubmit("nfe_1", { type: "nfe", companyId: "c_1" })
+      data, = client.invoices.resubmit("nfe_1", { companyId: "c_1" })
       expect(data).to be_a(types::NfeAccepted)
       expect(data.replayed).to be(true)
 
@@ -234,6 +242,11 @@ RSpec.describe "resources added in API contract 0.4.0" do
       expect(error).to be_nil
       expect(data).to be_a(types::NfeSettings)
       expect(data.readiness).to be_a(types::NfeReadiness)
+
+      stub_request(:get, "#{BASE_URL}/v1/companies/c_1/nfe-settings?check=sefaz").to_return(status: 200, body: body_of(settings), headers: json_headers)
+      _, error = client.companies.nfe_settings("c_1", check: "sefaz")
+      expect(error).to be_nil
+      expect(WebMock).to have_requested(:get, "#{BASE_URL}/v1/companies/c_1/nfe-settings?check=sefaz")
 
       stub_request(:put, "#{BASE_URL}/v1/companies/c_1/nfe-settings").to_return(status: 200, body: body_of(settings), headers: json_headers)
       client.companies.update_nfe_settings("c_1", nfceDefaultSeries: 2)

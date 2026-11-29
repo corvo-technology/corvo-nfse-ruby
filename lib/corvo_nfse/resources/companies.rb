@@ -41,8 +41,13 @@ module CorvoNfse
 
       # NF-e / NFC-e settings of the company (series, default CSOSN, state
       # registration, readiness at the SEFAZ). Returns a Types::NfeSettings.
-      def nfe_settings(id)
-        @t.request("GET", "/companies/#{Util.enc(id)}/nfe-settings", type: Types::NfeSettings)
+      # With +check: "sefaz"+ the API asks the SEFAZ now and fills +readiness+
+      # with the live answer.
+      def nfe_settings(id, check: nil)
+        @t.request(
+          "GET", "/companies/#{Util.enc(id)}/nfe-settings",
+          query: { check: check }, type: Types::NfeSettings
+        )
       end
 
       # Change the NF-e / NFC-e settings. +params+: stateRegistration, crt,
