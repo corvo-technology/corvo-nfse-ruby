@@ -4,7 +4,14 @@ module CorvoNfse
   module Types
     # A customer saved by a previous invoice (+/customers+). +email+ is nil when
     # none is known.
-    SavedCustomer = define_data(:taxId, :name, :email, :lastUsedAt, :createdAt, :updatedAt)
+    # +address+ (Types::CustomerAddress), +indIeDest+ and +stateRegistration+ fill
+    # the recipient of an NF-e.
+    SavedCustomer = define_data(
+      :taxId, :name, :email, :lastUsedAt, :createdAt, :updatedAt,
+      :address, :indIeDest, :stateRegistration
+    ) do
+      nested address: CustomerAddress
+    end
 
     # Address in the registry data of a CNPJ.
     PostalAddress = define_data(

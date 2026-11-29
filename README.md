@@ -8,7 +8,7 @@ Ruby SDK for the [Corvo](https://corvo.tech) NFS-e API. Register companies, calc
 - **Webhook signature check** in constant time.
 - **No runtime dependencies**: it uses `net/http`, `uri`, `json` and `openssl` from the standard library. Library only, no CLI.
 
-Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 3.0, version 0.3.0, 94 operations) is at <https://corvo.tech/openapi.json>; this SDK covers all of it.
+Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 3.0, version 0.4.0, 111 operations) is at <https://corvo.tech/openapi.json>; this SDK covers all of it.
 
 ## Installation
 
@@ -206,6 +206,54 @@ invoice, error = client.invoices.cancel(
 
 `description` (15 to 255 characters) is required for an authorized or processing invoice and optional for a queued one. Read the invoice again (or listen to the `nfse.invoice.cancelled` and `nfse.invoice.cancellation_rejected` webhooks) to see the outcome: `cancelled`, or back to `authorized` with `lastErrorCode` when the cancellation was rejected.
 
+### NF-e and NFC-e (goods and sales to the consumer)
+
+NF-e (model 55) and NFC-e (model 65) use the same routes as the NFS-e: send `type: "nfe"` or `type: "nfce"`. They run in test (homologation) only for now: live answers `NFE_PRODUCTION_DISABLED`. Corvo does not calculate taxes: you inform the CFOP, NCM and CSOSN of each item. Build the body with `CorvoNfse::Types::NfeRequest` / `NfceRequest` (unset fields are left out) or with a plain Hash.
+
+```ruby
+T = CorvoNfse::Types
+
+# Fill the company once (series, default CSOSN, state registration).
+client.companies.update_nfe_settings("c_1", stateRegistration: "110042490114", defaultCsosn: "102")
+
+nfe = T::NfeRequest.new(
+  companyId: "c_1",
+  externalId: "order-1042",
+  recipient: T::NfeRecipient.new(
+    taxId: "52998224725", name: "Maria da Silva", indIeDest: 9,
+    address: T::NfeAddress.new(street: "Rua das Flores", number: "20", district: "Centro",
+                               zip: "01310100", cityCode: "3550308", city: "Sao Paulo", state: "SP")
+  ),
+  items: [T::NfeItem.new(code: "SKU1", description: "Camiseta", ncm: "61091000", cfop: "5102",
+                         unit: "UN", quantity: 2, unitPrice: 50,
+                         tax: T::NfeItemTax.new(csosn: "102"))],
+  payments: [T::NfePayment.new(tPag: "01", amount: 100)]
+)
+
+# Estimate (products): same items, no recipient needed.
+estimate, error = client.invoices.calculate(type: "nfe", companyId: "c_1", items: nfe.items)
+
+# Dry-run: checks everything, sends and charges nothing.
+check, error = client.invoices.validate(nfe, include_xml: true)
+# check.valid, check.accessKeyPreview, check.xml; a problem comes back as the error (422)
+
+# Issue (Idempotency-Key is required) and follow.
+accepted, error = client.invoices.create(nfe, idempotency_key: "order-1042") # Types::NfeAccepted
+doc, error = client.invoices.get(accepted.id) # Types::Nfe; status "authorized" when the SEFAZ answers
+doc.accessKey; doc.totals["vNF"]; doc.items.first["fiscal"]
+
+# Cancel (justification of 15 to 255 characters), then a correction letter (CC-e, NF-e only).
+client.invoices.cancel(doc.id, justification: "Pedido cancelado pelo cliente antes da entrega")
+letter, error = client.invoices.correct(doc.id, "Corrigir o endereco de entrega para Rua das Flores, 20")
+
+# Look up by your own reference (exact; 404 when none, 409 EXTERNAL_ID_AMBIGUOUS when many).
+doc, error = client.invoices.get_by_external_id("order-1042")
+```
+
+An NFC-e is the same flow with `T::NfceRequest` (`recipient` is optional, there is no `natOp`, `indPres` and `contingency` are available) and `client.invoices.pdf(id, layout: "a4")` for the A4 receipt (default `"80mm"`). An NFC-e has no correction letter and should be cancelled within 30 minutes. The union is told apart by `type`: `invoices.get`, `list(type: "nfe" | "nfce" | "all")` and `get_by_external_id` return `Types::Nfe` for NF-e and NFC-e and `Types::Invoice` for NFS-e.
+
+Fix a rejected note with `resubmit(id, body)` (same number) or give it up with `discard(id)`; ask the SEFAZ again with `sync(id)`. Close skipped numbers with `number_gaps(type: "nfe")` and `create_inutilization(T::InutilizationRequest.new(...), idempotency_key: "...")`. Save products with `service_favorites.create(company_id, kind: "product", ...)` and list them with `list(company_id, kind: "product")`.
+
 ### Walk every page
 
 ```ruby
@@ -240,15 +288,15 @@ else
 end
 ```
 
-`CorvoNfse::Webhooks::EVENTS` lists the 12 events you can subscribe to (including `nfse.invoice.taker_rejected`). A webhook created with a `corvo_test_` key only receives test events and cannot see live ones; webhook URLs that resolve to private or loopback networks are refused. The `webhook.test` event is only sent by `client.webhooks.test`.
+`CorvoNfse::Webhooks::EVENTS` lists the 42 events you can subscribe to: `nfse.invoice.*`, `nfe.document.*`, `nfce.document.*`, the inutilization events and the contingency events. A webhook created with a `corvo_test_` key only receives test events and cannot see live ones; webhook URLs that resolve to private or loopback networks are refused. The `webhook.test` event is only sent by `client.webhooks.test`.
 
 ## Resources
 
 | Namespace | Methods |
 | --- | --- |
-| `client.companies` | `create`, `get`, `update`, `remove`, `list`, `iterate` |
+| `client.companies` | `create`, `get`, `update`, `remove`, `list`, `iterate`, `nfe_settings`, `update_nfe_settings` |
 | `client.certificates` | `upload`, `list`, `remove` |
-| `client.invoices` | `create` (invoice or schedule), `create_batch`, `calculate`, `get`, `list`, `iterate`, `events`, `pdf`, `xml`, `download_url`, `send_email`, `cancel`, `substitute`, `overview`, `review` |
+| `client.invoices` | `create` (invoice or schedule), `create_batch`, `calculate`, `get`, `list`, `iterate`, `events`, `pdf`, `xml`, `download_url`, `send_email`, `cancel`, `substitute`, `overview`, `review`, `validate`, `get_by_external_id`, `resubmit`, `correct`, `discard`, `sync`, `list_inutilizations`, `create_inutilization`, `number_gaps` |
 | `client.schedules` | `list`, `iterate`, `get`, `update`, `pause`, `resume`, `cancel`, `runs`, `iterate_runs` |
 | `client.imports` | `start`, `list`, `get`, `emit`, `rows`, `iterate_rows`, `update_row`, `discard`, `download_template`, `download_errors` |
 | `client.customers` | `search`, `iterate`, `get`, `update`, `remove` |
@@ -256,13 +304,13 @@ end
 | `client.service_favorites` | `list`, `create`, `remove` |
 | `client.accountant_package` | `get`, `update`, `send_package`, `list_sends` |
 | `client.invoice_package` | `summary`, `download` |
-| `client.dps_sequence` | `get`, `set` |
+| `client.dps_sequence` | `get`, `set`, `check`, `confirm` |
 | `client.fiscal_profiles` | `list`, `upsert`, `approve` |
 | `client.service_tax_profiles` | `list`, `create`, `update`, `remove`, `approve` |
 | `client.fiscal_portal` | `status` |
 | `client.integrations` | `list_providers` |
 | `client.integration_connections` | `list`, `create`, `get`, `validate`, `update_credentials`, `activate`, `pause`, `disconnect`, `list_rules`, `replace_rules`, `list_events`, `list_operations` |
-| `client.integration_operations` | `complete_customer`, `retry` |
+| `client.integration_operations` | `list_pending`, `get`, `ignore`, `resolve`, `complete_customer`, `retry` |
 | `client.webhooks` | `list`, `create`, `remove`, `test`, plus `deliveries.list/iterate/stats/retry` |
 | `client.credits` | `balance`, `plans`, `history`, `iterate_history`, `preview_purchase` |
 | `client.billing` | `plan`, `usage` |

@@ -109,6 +109,43 @@ module CorvoNfse
 
     # Operations (sales) of a connection.
     class IntegrationOperations < Base
+      # Sales still waiting for something (a customer, a retry...) in the
+      # environment of the key. +environment+ is "test" or "live"; +limit+ is
+      # 1 to 100 (default 50). Returns an Array of Types::IntegrationOperation.
+      def list_pending(environment: nil, limit: nil)
+        data, error = @t.request(
+          "GET", "/integrations/operations", query: { environment: environment, limit: limit }
+        )
+        return [nil, error] if error
+
+        [Array(data).map { |item| Types::IntegrationOperation.from_wire(item) }, nil]
+      end
+
+      # One operation with its service, last error and e-mail choice.
+      def get(id)
+        @t.request(
+          "GET", "/integrations/operations/#{Util.enc(id)}",
+          type: Types::IntegrationOperationDetail
+        )
+      end
+
+      # Do not issue an invoice for this sale. +reason+ is required.
+      def ignore(id, reason:)
+        @t.request(
+          "POST", "/integrations/operations/#{Util.enc(id)}/ignore",
+          json: { reason: reason }, type: Types::IntegrationOperation
+        )
+      end
+
+      # Fill what the sale lacks and issue. +params+: customer, service,
+      # sendEmail. The result is a Types::IntegrationOperationResolved.
+      def resolve(id, **params)
+        @t.request(
+          "POST", "/integrations/operations/#{Util.enc(id)}/resolve",
+          json: params, type: Types::IntegrationOperationResolved
+        )
+      end
+
       # Fill in the customer of an operation waiting for it. +params+: taxId
       # (required), name, email.
       def complete_customer(id, **params)

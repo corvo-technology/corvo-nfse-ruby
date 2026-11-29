@@ -366,7 +366,7 @@ RSpec.describe "resources added in API contract 0.3.0" do
       stub_request(:get, "#{BASE_URL}/v1/credits").to_return(status: 200, body: body_of({ balance: 1 }), headers: json_headers)
       client.credits.balance
       expect(WebMock).to have_requested(:get, "#{BASE_URL}/v1/credits")
-        .with(headers: { "User-Agent" => "corvo-nfse-ruby/0.3.0", "X-Api-Key" => API_KEY })
+        .with(headers: { "User-Agent" => "corvo-nfse-ruby/#{CorvoNfse::VERSION}", "X-Api-Key" => API_KEY })
     end
 
     it "keeps the error code, Retry-After and requestId of a 429" do

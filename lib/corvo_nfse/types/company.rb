@@ -29,9 +29,11 @@ module CorvoNfse
     )
 
     # A favorite service saved for a company.
+    # +kind+ is "service" or "product"; a product also has the item fields.
     ServiceFavorite = define_data(
       :id, :tenantId, :companyId, :label, :description, :serviceCode,
-      :municipalityCode, :amountCents, :createdAt
+      :municipalityCode, :amountCents, :createdAt,
+      :kind, :code, :gtin, :ncm, :cest, :cfop, :unit, :unitPrice, :csosn, :origin
     )
 
     # Accountant e-mail of the monthly package (+GET+). +email+ nil means the

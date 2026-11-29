@@ -14,7 +14,10 @@ module CorvoNfse
     WebhookDelivery = define_data(
       :id, :tenantId, :webhookConfigId, :eventType, :environment, :url, :payload,
       :statusCode, :responseBody, :errorMessage, :status, :durationMs,
-      :retryCount, :nextRetryAt, :lastError, :createdAt
+      :retryCount, :nextRetryAt, :lastError, :createdAt,
+      # The note the event is about: +invoiceId+ for an NFS-e, +documentId+ for
+      # an NF-e or NFC-e.
+      :invoiceId, :documentId
     )
 
     # Aggregated delivery counters over a recent window.

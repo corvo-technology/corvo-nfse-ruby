@@ -42,7 +42,7 @@ module CorvoNfse
       apply_headers(req, idempotency_key)
       if json
         req["Content-Type"] = "application/json"
-        req.body = JSON.generate(json)
+        req.body = JSON.generate(Util.wire(json))
       end
       res, error = perform(req)
       return [nil, error] if error
