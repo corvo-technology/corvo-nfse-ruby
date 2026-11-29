@@ -6,7 +6,9 @@ module CorvoNfse
     # and kept as it is. +invoice+ is the raw invoice body each run issues.
     Schedule = define_data(
       :id, :company_id, :kind, :status, :anchor_on, :frequency, :ends_on,
-      :next_run_on, :last_run_on, :attempts, :pause_reason, :invoice, :created_at
+      :next_run_on, :last_run_on, :attempts, :pause_reason, :invoice, :created_at,
+      # What each run issues: "nfse" or "nfe".
+      :type
     )
 
     # One attempt to run a schedule (snake_case wire). +outcome+: issued or failed.

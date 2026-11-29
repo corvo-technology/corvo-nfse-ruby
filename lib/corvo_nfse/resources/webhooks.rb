@@ -6,13 +6,26 @@ module CorvoNfse
     class Deliveries < Base
       DELIVERY_MAPPER = ->(item) { Types::WebhookDelivery.from_wire(item) }
 
-      def list(hours: nil, environment: nil, limit: nil, cursor: nil)
-        query = { hours: hours, environment: environment, limit: limit, cursor: cursor }
+      # Filters: +invoice_id+ (an NFS-e) or +document_id+ (an NF-e or NFC-e),
+      # +event_type+ (for example "nfe.document.authorized") and +status+
+      # (pending, sent, delayed, failed or manual_retry).
+      def list(hours: nil, environment: nil, invoice_id: nil, document_id: nil,
+               event_type: nil, status: nil, limit: nil, cursor: nil)
+        query = {
+          hours: hours, environment: environment, invoice_id: invoice_id,
+          document_id: document_id, event_type: event_type, status: status,
+          limit: limit, cursor: cursor
+        }
         @t.list_page("/webhooks/deliveries", query, mapper: DELIVERY_MAPPER)
       end
 
-      def iterate(hours: nil, environment: nil, limit: nil, cursor: nil, &block)
-        query = { hours: hours, environment: environment, limit: limit, cursor: cursor }
+      def iterate(hours: nil, environment: nil, invoice_id: nil, document_id: nil,
+                  event_type: nil, status: nil, limit: nil, cursor: nil, &block)
+        query = {
+          hours: hours, environment: environment, invoice_id: invoice_id,
+          document_id: document_id, event_type: event_type, status: status,
+          limit: limit, cursor: cursor
+        }
         @t.iterate("/webhooks/deliveries", query, mapper: DELIVERY_MAPPER, &block)
       end
 

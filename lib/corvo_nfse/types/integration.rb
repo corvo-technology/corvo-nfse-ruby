@@ -39,8 +39,16 @@ module CorvoNfse
     IntegrationOperation = define_data(
       :id, :operationKey, :commercialState, :fiscalStatus, :blockReason,
       :amountCents, :currency, :customer, :invoiceId, :paidAt, :createdAt,
-      :updatedAt
+      :updatedAt,
+      # Only on the routes of +integration_operations+.
+      :connectionId, :provider, :environment
     )
+
+    # Answer of +integration_operations.resolve+. +outcome+ says what happened
+    # (for example "issued"); +operation+ is the updated sale.
+    IntegrationOperationResolved = define_data(:outcome, :operation) do
+      nested operation: IntegrationOperation
+    end
 
     # Answer of +integration_operations.retry+. +state+: processed, ignored or
     # needs_attention.

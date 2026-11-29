@@ -22,7 +22,9 @@ module CorvoNfse
         @t.request("GET", "/customers/#{Util.enc(tax_id)}", type: Types::SavedCustomer)
       end
 
-      # Correct the +name+ or the +email+ (nil clears it) of a saved customer.
+      # Correct the +name+, +email+, +address+ (Hash with the IBGE +cityCode+),
+      # +indIeDest+ or +stateRegistration+ of a saved customer; nil clears the
+      # ones that can be cleared.
       def update(tax_id, **params)
         @t.request("PATCH", "/customers/#{Util.enc(tax_id)}", json: params, type: Types::SavedCustomer)
       end
@@ -47,15 +49,22 @@ module CorvoNfse
     class ServiceFavorites < Base
       MAPPER = ->(item) { Types::ServiceFavorite.from_wire(item) }
 
-      # All favorites of the company (a plain list, not paginated). Returns an Array.
-      def list(company_id)
-        data, error = @t.request("GET", "/companies/#{Util.enc(company_id)}/service-favorites")
+      # All favorites of the company (a plain list, not paginated). Returns an
+      # Array. +kind+ is "service" (default) or "product" (the items of an NF-e
+      # and NFC-e).
+      def list(company_id, kind: nil)
+        data, error = @t.request(
+          "GET", "/companies/#{Util.enc(company_id)}/service-favorites", query: { kind: kind }
+        )
         return [nil, error] if error
 
         [Array(data).map { |item| MAPPER.call(item) }, nil]
       end
 
-      # +params+: label, description, serviceCode, municipalityCode, amountCents.
+      # +params+: description (required), kind ("service" or "product"), label,
+      # serviceCode, municipalityCode, amountCents; for a product also ncm,
+      # unitPrice, code, gtin, cest, cfop, unit, csosn and origin. Saving the
+      # same description again updates the favorite.
       def create(company_id, **params)
         @t.request(
           "POST", "/companies/#{Util.enc(company_id)}/service-favorites",

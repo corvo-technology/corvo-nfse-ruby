@@ -94,6 +94,22 @@ module CorvoNfse
         )
       end
 
+      # Ask the national portal which DPS numbers were already used and get
+      # the next free one (Types::DpsNumberingCheck).
+      def check(company_id)
+        @t.request("POST", "#{path(company_id)}/check", type: Types::DpsNumberingCheck)
+      end
+
+      # Confirm the numbering after +check+: continue from +last_number+, or
+      # from the suggestion when it is left out.
+      def confirm(company_id, last_number: nil)
+        @t.request(
+          "POST", "#{path(company_id)}/confirm",
+          json: last_number.nil? ? nil : { lastNumber: last_number },
+          type: Types::DpsSequence
+        )
+      end
+
       private
 
       def path(company_id)

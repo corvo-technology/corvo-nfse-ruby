@@ -96,8 +96,9 @@ RSpec.describe "invoices.calculate and plans" do
     expect(none).to be_nil
   end
 
-  it "exposes the twelve subscribable webhook events" do
-    expect(CorvoNfse::Webhooks::EVENTS.length).to eq(12)
+  it "exposes the subscribable webhook events (NFS-e, NF-e and NFC-e)" do
+    expect(CorvoNfse::Webhooks::EVENTS.length).to eq(42)
+    expect(CorvoNfse::Webhooks::EVENTS).to include("nfe.document.corrected", "nfce.document.authorized", "nfe.inutilization.completed", "nfce.contingency.deadline_near")
     expect(CorvoNfse::Webhooks::EVENTS).to include("nfse.invoice.fiscal_discrepancy", "nfse.invoice.cancelled", "nfse.invoice.cancellation_rejected", "nfse.invoice.taker_rejected")
     expect(CorvoNfse::Webhooks::EVENTS).not_to include("webhook.test")
   end

@@ -54,6 +54,31 @@ module CorvoNfse
       end
     end
 
+    # Define an immutable request type (a body you send). Every member is
+    # optional and +to_wire+ leaves out the ones that are +nil+, so only what
+    # you set goes on the wire. +wire_type+ adds the +type+ discriminator
+    # ("nfe" or "nfce") to the body.
+    def self.define_request(*members, wire_type: nil)
+      Data.define(*members) do
+        define_method(:initialize) do |**given|
+          unknown = given.keys - members
+          raise ArgumentError, "unknown keyword: #{unknown.map(&:inspect).join(', ')}" unless unknown.empty?
+
+          super(**members.to_h { |m| [m, given[m]] })
+        end
+
+        define_method(:to_wire) do
+          body = {}
+          members.each do |m|
+            value = public_send(m)
+            body[m.to_s] = Util.wire(value) unless value.nil?
+          end
+          body["type"] = wire_type if wire_type
+          body
+        end
+      end
+    end
+
     # Define an immutable wire type with the shared from_wire/to_wire helpers.
     def self.define_data(*members, &blk)
       Data.define(*members) do
@@ -68,6 +93,7 @@ end
 require_relative "types/common"
 require_relative "types/company"
 require_relative "types/invoice"
+require_relative "types/nfe"
 require_relative "types/certificate"
 require_relative "types/webhook"
 require_relative "types/credits"

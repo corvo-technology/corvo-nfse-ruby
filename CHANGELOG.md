@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0 (2026-11-28)
+
+Updates the SDK to the public API contract 0.4.0 (111 operations, `spec/openapi.json`): NF-e (model 55) and NFC-e (model 65). Additive: no public method was removed or renamed.
+
+### Added (17 operations)
+
+- **NF-e and NFC-e on the invoice routes.** `invoices.create` accepts `type: "nfe"` or `"nfce"` and answers `Types::NfeAccepted` (or `Types::NfceOfflineAccepted` for an NFC-e issued in contingency). New: `invoices.validate` (dry-run, `include_xml:`), `get_by_external_id`, `resubmit`, `correct` (correction letter, CC-e), `discard`, `sync`, `list_inutilizations`, `create_inutilization` and `number_gaps`.
+- `companies.nfe_settings` (with `check: "sefaz"` for the live readiness) and `companies.update_nfe_settings`.
+- On the 409 `EXTERNAL_ID_AMBIGUOUS` of `get_by_external_id`, `error.details` is the list of matching notes (`id`, `type`, `status`, `createdAt`).
+- `dps_sequence.check` and `dps_sequence.confirm` (check the DPS numbering against the national portal).
+- `integration_operations.list_pending`, `get`, `ignore` and `resolve`.
+- **Types.** Request types (leave out what you do not set): `NfeRequest`, `NfceRequest`, `NfeItem`, `NfeItemTax`, `NfeRecipient`, `NfceRecipient`, `NfeAddress`, `NfePayment`, `NfeCard`, `ProductCalculateRequest`, `InutilizationRequest`. Response types: `Nfe`, `NfeAccepted`, `NfceOfflineAccepted`, `NfeEvent`, `NfeTimelineEntry`, `NfeError`, `FiscalWarning`, `NfeValidation`, `NfeInutilization`, `NfeNumberGap`, `NfeSettings`, `NfeReadiness`, `DpsNumberingCheck`, `InvoiceSummary`, `OverviewNfeItem`, `CustomerAddress`, `IntegrationOperationDetail`, `IntegrationOperationResolved`.
+- Request bodies can be those types or plain Hashes (the transport turns the types into JSON).
+
+### Changed (compatible)
+
+- `invoices.get`, `invoices.cancel` and `invoices.overview` answer `Types::Nfe` (or `Types::OverviewNfeItem` in the overview) for an NF-e or NFC-e and the same `Types::Invoice` as before for an NFS-e. `invoices.cancel` takes `justification:` for an NF-e/NFC-e (`reason:` is no longer required by the method; the API still requires it for an NFS-e).
+- `invoices.list` and `iterate` accept `type:` (`nfse`, `nfe`, `nfce`, `all`) and `origin:`; `externalId:` works for every type. `invoices.events` returns `Types::NfeTimelineEntry` items for an NF-e. `invoices.pdf` accepts `layout:` (`"80mm"` or `"a4"`, NFC-e).
+- `invoices.calculate` accepts the product body (`type: "nfe"` or `"nfce"`); the answer is still the raw Hash.
+- `service_favorites.list` accepts `kind:` (`service` or `product`); `create` takes the product fields. `Types::ServiceFavorite` has `kind`, `code`, `gtin`, `ncm`, `cest`, `cfop`, `unit`, `unitPrice`, `csosn` and `origin`.
+- `Types::SavedCustomer` has `address`, `indIeDest` and `stateRegistration`; `customers.update` can send them.
+- `schedules.list`, `iterate`, `runs` and `iterate_runs` accept `type:`; `Types::Schedule` has `type` (a schedule can issue an NF-e).
+- `webhooks.deliveries.list` and `iterate` accept `invoice_id:`, `document_id:`, `event_type:` and `status:`; `Types::WebhookDelivery` has `invoiceId` and `documentId`.
+- `Types::IntegrationOperation` has `connectionId`, `provider` and `environment`.
+- `Webhooks::EVENTS` has 42 events (`nfe.document.*`, `nfce.document.*`, inutilization and contingency events added).
+
 ## 0.3.0 (2026-11-24)
 
 Updates the SDK to the public API contract 0.3.0 (94 operations, `spec/openapi.json`).
