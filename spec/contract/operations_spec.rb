@@ -10,7 +10,7 @@ require_relative "../support_operations"
 # method must send the request the contract describes: HTTP method, path,
 # query parameters, body fields and Idempotency-Key.
 RSpec.describe "API contract coverage" do
-  CONTRACT = JSON.parse(File.read(File.expand_path("../openapi.json", __dir__)))
+  CONTRACT = JSON.parse(File.read(File.expand_path("../openapi.json", __dir__), encoding: "UTF-8"))
   HTTP_METHODS = %w[get post put patch delete].freeze
 
   def self.contract_operations
@@ -50,13 +50,49 @@ RSpec.describe "API contract coverage" do
 
   it "implements all operations of the contract and nothing else" do
     ids = self.class.contract_operations.map { |o| o[:id] }
-    expect(ids.length).to eq(111)
+    expect(ids.length).to eq(123)
     expect(OPERATIONS.keys.sort).to eq(ids.sort)
   end
 
   it "does not set an operationId twice" do
     ids = self.class.contract_operations.map { |o| o[:id] }
     expect(ids.uniq.length).to eq(ids.length)
+  end
+
+  # Contract schema => SDK type, where the names differ.
+  TYPE_ALIASES = {
+    "BillingPlan" => "BillingPlanResponse", "InvoiceBatch" => "InvoiceBatchSummary",
+    "InvoiceEmailRequest" => "InvoiceEmailResult", "WebhookStats" => "WebhookDeliveryStats",
+    "Plan" => "CreditPlan", "NfceCard" => "NfeCard", "InutilizeNfe" => "InutilizationRequest"
+  }.freeze
+
+  it "has every schema field on the matching type" do
+    missing = CONTRACT["components"]["schemas"].filter_map do |name, schema|
+      type_name = TYPE_ALIASES.fetch(name, name)
+      next unless CorvoNfse::Types.const_defined?(type_name, false)
+
+      # "type" is the discriminator that request types add by themselves.
+      fields = object_shape(schema).first.keys - CorvoNfse::Types.const_get(type_name).members.map(&:to_s)
+      fields -= ["type"] if name == "NfeRequest" || name == "NfceRequest" || name == "InutilizeNfe"
+      "#{name}: #{fields.join(', ')}" unless fields.empty?
+    end
+    expect(missing).to eq([])
+  end
+
+  it "accepts every query parameter of the contract" do
+    normalize = ->(name) { name.to_s.delete("_").downcase }
+    missing = self.class.contract_operations.flat_map do |entry|
+      resource_path, method_name = OPERATIONS.fetch(entry[:id])
+      resource = resource_path.split(".").reduce(client) { |obj, name| obj.public_send(name) }
+      signature = resource.method(method_name).parameters
+      next [] if signature.any? { |kind, _| kind == :keyrest }
+
+      keywords = signature.filter_map { |kind, name| normalize.call(name) if %i[key keyreq].include?(kind) }
+      (entry[:op]["parameters"] || []).map { |p| deref(p) }
+                                      .select { |p| p["in"] == "query" && !keywords.include?(normalize.call(p["name"])) }
+                                      .map { |p| "#{entry[:id]}: #{p['name']}" }
+    end
+    expect(missing).to eq([])
   end
 
   contract_operations.each do |entry|

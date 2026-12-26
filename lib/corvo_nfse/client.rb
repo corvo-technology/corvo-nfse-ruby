@@ -17,7 +17,8 @@ module CorvoNfse
                 :customers, :cnpj, :service_favorites, :accountant_package,
                 :invoice_package, :schedules, :imports, :fiscal_profiles,
                 :service_tax_profiles, :dps_sequence, :fiscal_portal,
-                :integrations, :integration_connections, :integration_operations
+                :integrations, :integration_connections, :integration_operations,
+                :mei_limit, :nfe_marketplaces, :settings
 
     def initialize(api_key: nil, base_url: nil, prefix: Transport::DEFAULT_PREFIX,
                    timeout: Transport::DEFAULT_TIMEOUT, allow_insecure_http: false)
@@ -59,6 +60,9 @@ module CorvoNfse
       @integrations = Resources::Integrations.new(@transport)
       @integration_connections = Resources::IntegrationConnections.new(@transport)
       @integration_operations = Resources::IntegrationOperations.new(@transport)
+      @mei_limit = Resources::MeiLimit.new(@transport)
+      @nfe_marketplaces = Resources::NfeMarketplaces.new(@transport)
+      @settings = Resources::Settings.new(@transport)
     end
 
     private

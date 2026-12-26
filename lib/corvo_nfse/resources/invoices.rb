@@ -114,9 +114,10 @@ module CorvoNfse
 
       # +type+ is "nfse" (default), "nfe", "nfce" or "all" (one summary shape
       # for every type, Types::InvoiceSummary). +customerTaxId+ filters by the
-      # customer's CPF or CNPJ (digits); +externalId+ is an exact match for
-      # every type and is not unique; +origin+ is dashboard, api, integration,
-      # schedule or import.
+      # customer's CPF or CNPJ (no punctuation; a CNPJ can have letters);
+      # +externalId+ is an exact match for every type and is not unique; +origin+
+      # is dashboard, api, integration, schedule or import (with +type: "all"+
+      # only the last three).
       def list(companyId: nil, status: nil, from: nil, to: nil, externalId: nil,
                customerTaxId: nil, type: nil, origin: nil, limit: nil, cursor: nil)
         query = {
@@ -288,10 +289,14 @@ module CorvoNfse
       end
 
       # Send the invoice e-mail to the customer, or to +email+ instead.
-      def send_email(id, email: nil, idempotency_key: nil)
+      # +regenerate_link+ revokes the links of earlier e-mails.
+      def send_email(id, email: nil, idempotency_key: nil, regenerate_link: nil)
+        body = {}
+        body[:email] = email unless email.nil?
+        body[:regenerateLink] = regenerate_link unless regenerate_link.nil?
         @t.request(
           "POST", "/invoices/#{Util.enc(id)}/email",
-          json: email.nil? ? nil : { email: email },
+          json: body.empty? ? nil : body,
           idempotency_key: idempotency_key,
           type: Types::InvoiceEmailResult
         )

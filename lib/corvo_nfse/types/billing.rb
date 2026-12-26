@@ -11,7 +11,8 @@ module CorvoNfse
     QuotaStatus = define_data(
       :canEmit, :creditsRemaining, :creditsUsed, :creditsReserved,
       :monthlyAllowance, :dailyUsage, :dailyLimit, :activeCompanies,
-      :maxActiveCompanies, :periodStart, :periodEnd, :reason
+      :maxActiveCompanies, :periodStart, :periodEnd, :reason,
+      added: %i[avulsoBalance]
     )
   end
 end

@@ -25,7 +25,9 @@ module CorvoNfse
       :incidenceMunicipalityCode, :issTaxation, :issRate, :issWithholdingDefault,
       :withholdingPolicy, :withholdingRates, :regimeApplicability,
       :classificationSource, :catalogVersion, :reviewStatus, :effectiveFrom,
-      :effectiveUntil, :createdAt
+      :effectiveUntil, :createdAt,
+      # +approximateTaxRates+ is a raw hash (federal, state, municipal).
+      added: %i[pisCofinsCst approximateTaxRates]
     )
 
     # A favorite service saved for a company.
@@ -71,7 +73,11 @@ module CorvoNfse
       :environment, :status, :createdAt, :updatedAt, :setupGaps,
       # What the Receita says about the municipality's adhesion to the national
       # system, and registry warnings (both nil when absent).
-      :municipalityAgreement, :warnings
+      :municipalityAgreement, :warnings,
+      # +openingDate+ sizes the MEI yearly limit. The others belong to the
+      # office mode: +certificateId+ the company issues with, its +dpsSeries+ and
+      # the power of attorney (+proxyStatus+: unknown, ok or problem).
+      added: %i[openingDate certificateId dpsSeries proxyStatus proxyCheckedAt proxyLastError]
     ) do
       nested municipalityAgreement: MunicipalityAgreement
     end

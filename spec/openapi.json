@@ -6,13 +6,13 @@
       "name": "Corvo",
       "url": "https://corvo.tech"
     },
-    "description": "The Corvo API issues Brazilian NFS-e (nota fiscal de servico eletronica) through the national system.\n\n## Authentication\nSend your key in the `x-api-key` header. Keys are created in the dashboard and come in two environments:\n\n- `corvo_test_...` works on the **test** environment (restricted production of the Receita): invoices have no fiscal value and use the company test certificate.\n- `corvo_live_...` works on the **live** environment: invoices are real and each one uses a credit.\n\nA key only sees the data of its own environment. Every route needs a permission (for example `nfse.invoices.issue`) that the key must carry; without it the answer is 403.\n\n## Responses\nSuccessful answers are wrapped: `{ \"data\": ... }`. Lists are `{ \"data\": [...], \"pagination\": { \"limit\", \"hasMore\", \"nextCursor\" } }`: pass `nextCursor` as `cursor` to get the next page. Errors are `{ \"statusCode\", \"code\", \"message\", \"details\"?, \"requestId\" }`. Fields are `camelCase`, except in billing, schedules and imports, which use `snake_case`.\n\n## Issuing is asynchronous\n`POST /invoices` answers 202 with the invoice queued. Follow it with `GET /invoices/{id}` or the invoice webhooks until `status` is final (`authorized`, `rejected`, `failed`, `cancelled`).\n\n## Idempotency\nSend an `Idempotency-Key` header on the routes that accept it. Repeating a request with the same key and body returns the first result; the same key with another body answers 409 `ERROR_IDEMPOTENCY_CONFLICT`.\n\n## Rate limits\nEvery answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (epoch seconds). When exceeded the API answers 429 with `Retry-After` (seconds).",
+    "description": "The Corvo API issues Brazilian NFS-e (nota fiscal de servico eletronica) through the national system.\n\n## Authentication\nSend your key in the `x-api-key` header. Keys are created in the dashboard and come in two environments:\n\n- `corvo_test_...` works on the **test** environment (restricted production of the Receita): invoices have no fiscal value, but the company still needs an active A1 certificate.\n- `corvo_live_...` works on the **live** environment: invoices are real and each one uses a credit.\n\nA key only sees the data of its own environment. Every route needs a permission (for example `nfse.invoices.issue`) that the key must carry; without it the answer is 403.\n\n## Responses\nSuccessful answers are wrapped: `{ \"data\": ... }`. Lists are `{ \"data\": [...], \"pagination\": { \"limit\", \"hasMore\", \"nextCursor\" } }`: pass `nextCursor` as `cursor` to get the next page. Errors are `{ \"statusCode\", \"code\", \"message\", \"details\"?, \"requestId\" }`. Fields are `camelCase`, except in billing, schedules and imports, which use `snake_case`.\n\n## Issuing is asynchronous\n`POST /invoices` answers 202 with the invoice queued. Follow it with `GET /invoices/{id}` or the invoice webhooks until `status` is final (`authorized`, `rejected`, `failed`, `cancelled`).\n\n## Idempotency\nSend an `Idempotency-Key` header on the routes that accept it. Repeating a request with the same key and body returns the first result; the same key with another body answers 409 `ERROR_IDEMPOTENCY_CONFLICT`.\n\n## Rate limits\nEvery answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (epoch seconds). When exceeded the API answers 429 with `Retry-After` (seconds).",
     "license": {
       "name": "AGPL-3.0-only",
       "url": "https://www.gnu.org/licenses/agpl-3.0.html"
     },
     "title": "Corvo API",
-    "version": "0.4.0"
+    "version": "0.6.0"
   },
   "servers": [
     {
@@ -44,8 +44,12 @@
       "name": "Companies"
     },
     {
-      "description": "The A1 digital certificate (PKCS#12) of each company.",
+      "description": "The A1 digital certificate (PKCS#12) of each company, and the office certificates shared by many companies (office mode).",
       "name": "Certificates"
+    },
+    {
+      "description": "The workspace settings of the office mode: the switch and the default DPS series.",
+      "name": "Settings"
     },
     {
       "description": "Customers saved from accepted invoices, and CNPJ lookup.",
@@ -76,7 +80,7 @@
       "name": "Integrations"
     },
     {
-      "description": "NF-e (modelo 55, only in the homologation environment while the release is limited): company settings, issuing and queries.",
+      "description": "NF-e (model 55) and NFC-e (model 65), Simples Nacional: company settings, issuing and queries. Every workspace has them; `live` needs the operator to enable production (`NFE_PRODUCTION_DISABLED` otherwise).",
       "name": "NF-e"
     },
     {
@@ -217,6 +221,386 @@
         ]
       }
     },
+    "/certificates": {
+      "get": {
+        "description": "Office mode: the office (proxy) certificates of the workspace in the environment of the key, each with the holder name and how many companies issue with it. Never the file, the password, the subject or the holder CPF/CNPJ. Needs `nfse.certificates.view`.\n\nPermission: `nfse.certificates.view`.",
+        "operationId": "certificates_listOffice",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor from the previous page",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/ProxyCertificate"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/CursorPagination"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "List the office (proxy) certificates",
+        "tags": [
+          "Certificates"
+        ],
+        "x-required-permissions": [
+          "nfse.certificates.view"
+        ]
+      },
+      "post": {
+        "description": "Office mode: uploads the A1 certificate of the accountant (e-CPF or e-CNPJ) as a multipart form: `file` (the `.pfx`/`.p12`, up to 50 KB) and `password`. It is not tied to one company: point companies to it with `PATCH /companies/{id}` or `POST /companies/batch`. The file and password are never returned. Errors, all 422 unless noted: `ERROR_PROXY_MODE_UNAVAILABLE` (the installation does not offer it), `ERROR_PROXY_MODE_DISABLED` (turn it on in `PATCH /settings`), `ERROR_CERTIFICATE_ALREADY_EXISTS` (409, the same file is already there). 10 calls per minute. Needs `nfse.certificates.manage`.\n\nPermission: `nfse.certificates.manage`.",
+        "operationId": "certificates_uploadOffice",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "description": "The PKCS#12 file (`.pfx` or `.p12`), up to 50 KB.",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "password": {
+                    "description": "Password of the certificate.",
+                    "format": "password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ProxyCertificate"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Upload an office (proxy) certificate",
+        "tags": [
+          "Certificates"
+        ],
+        "x-required-permissions": [
+          "nfse.certificates.manage"
+        ]
+      }
+    },
+    "/certificates/{id}": {
+      "delete": {
+        "description": "Office mode: removes an office certificate. Refused with 409 `ERROR_CERTIFICATE_IN_USE` while any company still issues with it: move or detach them first. Needs `nfse.certificates.manage`.\n\nPermission: `nfse.certificates.manage`.",
+        "operationId": "certificates_removeOffice",
+        "parameters": [
+          {
+            "description": "Identifier (UUID) of the resource.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Remove an office certificate",
+        "tags": [
+          "Certificates"
+        ],
+        "x-required-permissions": [
+          "nfse.certificates.manage"
+        ]
+      }
+    },
+    "/certificates/{id}/replace": {
+      "post": {
+        "description": "Office mode: replaces an office certificate (for example at renewal). Every company that issues with the old one moves to the new one in a single step, and paused schedules resume. `holderChanged` is true when the new certificate belongs to another holder: check that the power of attorney also covers it. Same upload form and errors as `POST /certificates`. 10 calls per minute. Needs `nfse.certificates.manage`.\n\nPermission: `nfse.certificates.manage`.",
+        "operationId": "certificates_replaceOffice",
+        "parameters": [
+          {
+            "description": "Identifier (UUID) of the resource.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "description": "The PKCS#12 file (`.pfx` or `.p12`), up to 50 KB.",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "password": {
+                    "description": "Password of the new certificate.",
+                    "format": "password",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReplacedProxyCertificate"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Replace an office certificate",
+        "tags": [
+          "Certificates"
+        ],
+        "x-required-permissions": [
+          "nfse.certificates.manage"
+        ]
+      }
+    },
     "/cnpj/{cnpj}": {
       "get": {
         "description": "Public registry data of a CNPJ (names, address, Simples/MEI, situation, activities/CNAE and a suggested service code), to pre-fill a company or a customer. Answers 400 `CNPJ_INVALID` for a malformed CNPJ and 404 `CNPJ_NOT_FOUND` when the registry does not know the CNPJ and 503 `CNPJ_LOOKUP_UNAVAILABLE` when it has no answer right now. 20 requests per minute.\n\nPermission: `nfse.companies.manage` or `nfse.invoices.issue` or `nfe.documents.issue`.",
@@ -299,7 +683,7 @@
     },
     "/companies": {
       "get": {
-        "description": "The companies of the workspace in the environment of the API key, with what is still missing in `setupGaps`.\n\nPermission: `nfse.companies.view`.",
+        "description": "The companies of the workspace in the environment of the API key, with what is still missing in `setupGaps`. In the office mode, `?proxyStatus=problem` lists the companies whose power of attorney the government refused.\n\nPermission: `nfse.companies.view`.",
         "operationId": "companies_list",
         "parameters": [
           {
@@ -319,6 +703,20 @@
             "name": "cursor",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only companies with this power-of-attorney status (office mode): ok, problem (the government refused the office) or unknown (not tried yet).",
+            "in": "query",
+            "name": "proxyStatus",
+            "required": false,
+            "schema": {
+              "enum": [
+                "unknown",
+                "ok",
+                "problem"
+              ],
               "type": "string"
             }
           }
@@ -819,7 +1217,7 @@
     },
     "/companies/{companyId}/certificates": {
       "get": {
-        "description": "The certificates of the company. Only metadata is returned, never the file or the password.\n\nPermission: `nfse.certificates.view`.",
+        "description": "The certificates of the company. Only metadata is returned, never the file or the password. When the company issues with an office certificate (`purpose` `proxy`), that one is listed and its `subject` is only the name of the holder.\n\nPermission: `nfse.certificates.view`.",
         "operationId": "certificates_list",
         "parameters": [
           {
@@ -1040,7 +1438,7 @@
     },
     "/companies/{companyId}/certificates/{certId}": {
       "delete": {
-        "description": "Revokes and deletes a certificate. The company cannot issue until another one is uploaded.\n\nPermission: `nfse.certificates.manage`.",
+        "description": "Revokes and deletes a certificate. The company cannot issue until another one is uploaded. For an office certificate it only unlinks this company: the certificate stays for the others.\n\nPermission: `nfse.certificates.manage`.",
         "operationId": "certificates_revoke",
         "parameters": [
           {
@@ -1304,6 +1702,265 @@
         ],
         "x-required-permissions": [
           "nfse.invoices.view"
+        ]
+      }
+    },
+    "/companies/{companyId}/nfe-marketplaces": {
+      "get": {
+        "description": "The marketplaces (TikTok Shop, Mercado Livre...) the company sells on, saved to fill the NF-e `intermediary`: the platform CNPJ and the store id there (`idCadIntTran`). Permission: `nfe.documents.view`.\n\nPermission: `nfe.documents.view`.",
+        "operationId": "nfeMarketplaces_list",
+        "parameters": [
+          {
+            "description": "Identifier (UUID) of the company.",
+            "in": "path",
+            "name": "companyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/NfeMarketplace"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "List the marketplaces of a company (NF-e intermediary)",
+        "tags": [
+          "NF-e"
+        ],
+        "x-required-permissions": [
+          "nfe.documents.view"
+        ]
+      },
+      "post": {
+        "description": "Saves a marketplace for the company: `name`, `cnpj` (punctuation accepted, alphanumeric CNPJ too) and `storeId` (2 to 60 characters). The same CNPJ updates the saved one. Up to 30 per company. An invalid CNPJ answers `422 MARKETPLACE_CNPJ_INVALID`; above the limit, `409 MARKETPLACES_LIMIT`. Permission: `nfe.documents.issue`.\n\nPermission: `nfe.documents.issue`.",
+        "operationId": "nfeMarketplaces_save",
+        "parameters": [
+          {
+            "description": "Identifier (UUID) of the company.",
+            "in": "path",
+            "name": "companyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNfeMarketplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/NfeMarketplace"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Save a marketplace for the company; the same CNPJ updates it",
+        "tags": [
+          "NF-e"
+        ],
+        "x-required-permissions": [
+          "nfe.documents.issue"
+        ]
+      }
+    },
+    "/companies/{companyId}/nfe-marketplaces/{marketplaceId}": {
+      "delete": {
+        "description": "Removes a saved marketplace. Issued NF-e keep their intermediary. Permission: `nfe.documents.issue`.\n\nPermission: `nfe.documents.issue`.",
+        "operationId": "nfeMarketplaces_delete",
+        "parameters": [
+          {
+            "description": "Identifier (UUID) of the company.",
+            "in": "path",
+            "name": "companyId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "marketplaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Deleted"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Remove a marketplace of the company",
+        "tags": [
+          "NF-e"
+        ],
+        "x-required-permissions": [
+          "nfe.documents.issue"
         ]
       }
     },
@@ -1743,7 +2400,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the listed fields; omitted fields stay. Send `null` in `municipalReg` to clear it. The CNPJ (`taxId`) cannot be changed.\n\nPermission: `nfse.companies.manage`.",
+        "description": "Changes the listed fields; omitted fields stay. Send `null` in `municipalReg` to clear it. The CNPJ (`taxId`) cannot be changed.\n\n`certificateId` points the company to the certificate it issues with: an office certificate (needs the office mode on) or its own; `null` detaches it, but only from an office certificate (422 `ERROR_CERTIFICATE_DETACH_NOT_ALLOWED` when the company issues with its own certificate or has none: the own certificate is removed by `DELETE /companies/{companyId}/certificates/{certId}`). The certificate is checked before any other field of the request is saved: a refused certificate changes nothing. Sending `certificateId` also needs the permission to view certificates (`nfse.certificates.view`), otherwise 403. Errors: 422 `ERROR_CERTIFICATE_NOT_IN_TENANT` (not a certificate of this workspace and environment), `ERROR_CERTIFICATE_NOT_ACTIVE` (expired or revoked), `ERROR_PROXY_MODE_UNAVAILABLE` and `ERROR_PROXY_MODE_DISABLED` (office certificate with the mode off). Paused schedules that stopped for a certificate problem resume.\n\nPermission: `nfse.companies.manage`.",
         "operationId": "companies_update",
         "parameters": [
           {
@@ -1918,7 +2575,7 @@
         ]
       },
       "put": {
-        "description": "Use it when the company already issued notes in another system or in the Portal Nacional, so the next DPS does not repeat a number the Receita has (`E0014`). It only moves forward: a lower number answers 422 `DPS_NUMBER_BELOW_CURRENT`.\n\nPermission: `nfse.companies.manage`.",
+        "description": "Use it when the company already issued notes in another system or in the Portal Nacional, so the next DPS does not repeat a number the Receita has (`E0014`). It only moves forward: a lower number answers 422 `DPS_NUMBER_BELOW_CURRENT`.\n\n`series` (a number from 1 to 99999, invalid: 422 `ERROR_DPS_SERIES_INVALID`) changes the series of the company, and only before it reserves its first DPS number in this environment: after that it answers 422 `ERROR_DPS_SERIES_LOCKED`. The numbering of the new series starts from scratch.\n\nPermission: `nfse.companies.manage`.",
         "operationId": "dpsSequence_set",
         "parameters": [
           {
@@ -2444,6 +3101,190 @@
           }
         ],
         "summary": "Approve a fiscal profile of the company",
+        "tags": [
+          "Companies"
+        ],
+        "x-required-permissions": [
+          "nfse.companies.manage"
+        ]
+      }
+    },
+    "/companies/{id}/mei-limit": {
+      "get": {
+        "description": "How much of the yearly MEI revenue limit (R$ 81.000, `MEI_ANNUAL_LIMIT`) the company used in `year` (the current year by default; calendar year in America/Sao_Paulo, by the emission date, live environment only). Only for a company whose current fiscal profile is `MEI`: any other answers `applicable: false`. In the year the company opened the limit is proportional (R$ 6.750 per month, the opening month counting in full; the full limit when `openingDate` is unknown). The revenue is `corvo` (NFS-e, NF-e and NFC-e issued by Corvo, authorized and not cancelled) + `portal` (NFS-e issued outside Corvo that the national portal shows, not cancelled) + `manual` (what you typed with `PUT /companies/{id}/mei-limit/manual-revenue`). NF-e and NFC-e issued outside Corvo only count if typed in: the SEFAZ has no way to list them. Up to 20% above the limit the MEI pays tax on the excess and becomes ME the next year; above that the exclusion is retroactive to January. A note that would pass the limit gets the warning `MEI_LIMIT_EXCEEDED` or `MEI_LIMIT_TOLERANCE_EXCEEDED` in the `warnings` of `POST /invoices/calculate`, `POST /invoices/validate` and `POST /invoices`; the note is issued anyway.\n\nPermission: `nfse.companies.view`.",
+        "operationId": "meiLimit_get",
+        "parameters": [
+          {
+            "description": "Identifier (UUID) of the company.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Calendar year (America/Sao_Paulo). The current year by default.",
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MeiLimit"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Yearly revenue limit of a MEI company",
+        "tags": [
+          "Companies"
+        ],
+        "x-required-permissions": [
+          "nfse.companies.view"
+        ]
+      }
+    },
+    "/companies/{id}/mei-limit/manual-revenue": {
+      "put": {
+        "description": "Sets what the company billed outside Corvo in `year` (sales without a note, NF-e of other systems). It replaces the previous value (0 clears it) and answers like `GET /companies/{id}/mei-limit`.\n\nPermission: `nfse.companies.manage`.",
+        "operationId": "meiLimit_setManualRevenue",
+        "parameters": [
+          {
+            "description": "Identifier (UUID) of the company.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMeiManualRevenue"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MeiLimit"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Set the revenue billed outside Corvo in a year",
         "tags": [
           "Companies"
         ],
@@ -3112,6 +3953,86 @@
         ]
       }
     },
+    "/companies/batch": {
+      "post": {
+        "description": "Registers up to 100 companies from their CNPJ in one call. An office feature: it needs the office mode on (`ERROR_PROXY_MODE_UNAVAILABLE`, `ERROR_PROXY_MODE_DISABLED`), with or without `certificateId`. The CNPJ lookups run a few at a time, so 100 rows fit in the time the call may take. The public data (name, address, municipality) comes from the CNPJ registry, like `GET /cnpj/{cnpj}`. `regime` and `aliquota` are optional per row: without `regime` it is taken from the registry (MEI or Simples Nacional); a Simples Nacional row needs `aliquota`. The DPS series is the workspace default (`GET /settings`).\n\nEach row is handled on its own and answered as `created`, `exists` (the workspace already had it) or `error` with a `code`; a bad row never stops the others. When the plan limit of companies is reached, that row and the next ones answer `QUOTA_EXCEEDED` and are not tried.\n\n`certificateId` points every company of the call to one office certificate: it needs the office mode on (`ERROR_PROXY_MODE_UNAVAILABLE`, `ERROR_PROXY_MODE_DISABLED`), a certificate of this workspace and environment (`ERROR_CERTIFICATE_NOT_IN_TENANT`) that is valid (`ERROR_CERTIFICATE_NOT_ACTIVE`), and also the permission to view certificates (`nfse.certificates.view`). A refused certificate refuses the whole call before any company is created, with 422. More than 100 rows answers 422 `ERROR_BATCH_TOO_LARGE`. 5 calls per minute.\n\nPermission: `nfse.companies.manage`.",
+        "operationId": "companies_createBatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCompaniesBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CompanyBatchResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Register many companies from their CNPJ",
+        "tags": [
+          "Companies"
+        ],
+        "x-required-permissions": [
+          "nfse.companies.manage"
+        ]
+      }
+    },
     "/credits": {
       "get": {
         "description": "The notes available now: plan notes left plus loose notes bought separately. Notes the plan no longer pays for (a lapsed plan) are not counted.\n\nPermission: `credits.view`.",
@@ -3449,7 +4370,7 @@
     },
     "/customers": {
       "get": {
-        "description": "Customers saved from accepted invoices, most recently used first. `search` matches part of the name or the first digits of the CPF/CNPJ. The `cursor` is the offset of the next page and is opaque to clients.\n\nPermission: `nfse.invoices.view`.",
+        "description": "Customers saved from accepted invoices, most recently used first. `search` matches part of the name or of the e-mail, or the first digits of the CPF/CNPJ (or of the NIF of a customer abroad). A customer abroad has `taxId: null` and the NIF, country and address abroad in `foreign`. The `cursor` is the offset of the next page and is opaque to clients.\n\nPermission: `nfse.invoices.view`.",
         "operationId": "customers_search",
         "parameters": [
           {
@@ -3473,7 +4394,7 @@
             }
           },
           {
-            "description": "Part of the name, or the first digits of the CPF/CNPJ (punctuation is ignored).",
+            "description": "Part of the name or of the e-mail, or the first digits of the CPF/CNPJ (punctuation is ignored).",
             "in": "query",
             "name": "search",
             "required": false,
@@ -3559,12 +4480,12 @@
         "operationId": "customers_delete",
         "parameters": [
           {
-            "description": "CPF (11 digits) or CNPJ (14 digits) of the customer, digits only.",
+            "description": "CPF (11 digits) or CNPJ (14 characters, letters allowed in the first 12) of the customer, without punctuation; for a customer abroad, its `id` (UUID).",
             "in": "path",
             "name": "taxId",
             "required": true,
             "schema": {
-              "pattern": "^\\d{11}$|^\\d{14}$",
+              "pattern": "^(\\d{11}|[0-9A-Za-z]{12}\\d{2}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
               "type": "string"
             }
           }
@@ -3633,16 +4554,16 @@
         ]
       },
       "get": {
-        "description": "A customer saved from an accepted invoice, found by CPF or CNPJ (digits).\n\nPermission: `nfse.invoices.view` or `nfe.documents.issue`.",
+        "description": "A customer saved from an accepted invoice, found by CPF or CNPJ (digits). A customer abroad is found by its `id` in the same path segment.\n\nPermission: `nfse.invoices.view` or `nfe.documents.issue`.",
         "operationId": "customers_get",
         "parameters": [
           {
-            "description": "CPF (11 digits) or CNPJ (14 digits) of the customer, digits only.",
+            "description": "CPF (11 digits) or CNPJ (14 characters, letters allowed in the first 12) of the customer, without punctuation; for a customer abroad, its `id` (UUID).",
             "in": "path",
             "name": "taxId",
             "required": true,
             "schema": {
-              "pattern": "^\\d{11}$|^\\d{14}$",
+              "pattern": "^(\\d{11}|[0-9A-Za-z]{12}\\d{2}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
               "type": "string"
             }
           }
@@ -3701,7 +4622,7 @@
             "ApiKeyAuth": []
           }
         ],
-        "summary": "Get a saved customer by CPF or CNPJ",
+        "summary": "Get a saved customer by CPF, CNPJ or id (customer abroad)",
         "tags": [
           "Customers"
         ],
@@ -3715,12 +4636,12 @@
         "operationId": "customers_update",
         "parameters": [
           {
-            "description": "CPF (11 digits) or CNPJ (14 digits) of the customer, digits only.",
+            "description": "CPF (11 digits) or CNPJ (14 characters, letters allowed in the first 12) of the customer, without punctuation; for a customer abroad, its `id` (UUID).",
             "in": "path",
             "name": "taxId",
             "required": true,
             "schema": {
-              "pattern": "^\\d{11}$|^\\d{14}$",
+              "pattern": "^(\\d{11}|[0-9A-Za-z]{12}\\d{2}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
               "type": "string"
             }
           }
@@ -6304,7 +7225,7 @@
     },
     "/invoices": {
       "get": {
-        "description": "Newest first. Filter by `status`, `origin`, `companyId`, `externalId`, `customerTaxId` or a `from`/`to` competence-date range, and walk the pages with `cursor`. A test key lists only test invoices and a live key only live ones.\n\n**With `type: \"nfe\"`:** The NF-e of the environment of the key, newest first. Filter by `companyId`, `status` and `externalId`.\n\n**With `type: \"nfce\"`:** The NFC-e (model 65) of the environment of the key, newest first, with the same filters. Answers 404 while NFC-e (or NF-e, for `type: \"nfe\"`) is not released for the workspace.\n\nPermission: `nfse.invoices.view` or `nfe.documents.view`.",
+        "description": "Newest first. Filter by `status`, `origin`, `companyId`, `externalId`, `customerTaxId` or a `from`/`to` competence-date range, and walk the pages with `cursor`. A test key lists only test invoices and a live key only live ones.\n\n**With `type: \"nfe\"`:** The NF-e of the environment of the key, newest first. Filter by `companyId`, `status` and `externalId`.\n\n**With `type: \"nfce\"`:** The NFC-e (model 65) of the environment of the key, newest first, with the same filters.\n\nPermission: `nfse.invoices.view` or `nfe.documents.view`.",
         "operationId": "invoices_list",
         "parameters": [
           {
@@ -6328,7 +7249,7 @@
             }
           },
           {
-            "description": "`nfse` (default) lists NFS-e. `nfe` lists NF-e and `nfce` lists NFC-e (filters: `companyId`, `status`, `externalId`). `all` lists every type in one summary shape (`companyId`, `status` and `externalId` only).",
+            "description": "`nfse` (default) lists NFS-e. `nfe` lists NF-e and `nfce` lists NFC-e (filters: `companyId`, `status`, `externalId`). `all` lists every type in one summary shape (`companyId`, `status`, `externalId` and `origin` = `integration`, `schedule` or `import` only).",
             "in": "query",
             "name": "type",
             "required": false,
@@ -6353,12 +7274,12 @@
             }
           },
           {
-            "description": "Only invoices issued to this customer CPF/CNPJ (digits).",
+            "description": "Only invoices issued to this customer CPF (11 digits) or CNPJ (14 characters; letters allowed in the first 12), without punctuation.",
             "in": "query",
             "name": "customerTaxId",
             "required": false,
             "schema": {
-              "pattern": "^\\d{11}$|^\\d{14}$",
+              "pattern": "^(\\d{11}|[0-9A-Z]{12}\\d{2})$",
               "type": "string"
             }
           },
@@ -6542,7 +7463,7 @@
         ]
       },
       "post": {
-        "description": "Issues an NFS-e for a company. Issuing is asynchronous: the answer is 202 with the invoice `queued`, and the final result comes by webhook or by polling `GET /invoices/{id}`. In `live`, each accepted invoice reserves one credit. With `options.type` `SCHEDULE` or `RECURRING` nothing is issued now: the answer is the schedule (see Schedules). Send `Idempotency-Key` to make retries safe. A test key issues on the restricted-production environment, with no fiscal value.\n\n**With `type: \"nfe\"`:** Issues an NF-e (model 55, Simples Nacional, homologation only). The answer is asynchronous: `202` with the `id` and `status: queued`; the result comes by webhook (`nfe.document.*`) or by `GET /invoices/{id}`. Same body as `POST /invoices/validate`, which is the way to check a note without issuing it.\n\n`Idempotency-Key` (1 to 200 characters) is **required**: without it the answer is `400 IDEMPOTENCY_KEY_REQUIRED`. Repeating a key with the same body answers `200` with the same `id` and `replayed: true`; with another body, `409 IDEMPOTENCY_KEY_REUSED`.\n\nEverything that can be refused is refused here with `422` and nothing is saved or charged: `type` `validation` (fix the fields in `details`) or `configuration` (`COMPANY_NFE_INCOMPLETE`, `NFE_PRODUCTION_DISABLED`; a NFC-e from a state that has no NFC-e addresses yet answers `UF_NOT_ENABLED`). Every workspace can issue in `test`; in `live` the answer is `NFE_PRODUCTION_DISABLED` until production is turned on. In `live`, each accepted NF-e reserves one credit, given back if the note ends rejected, denied or discarded.\n\n**Scheduling an NF-e:** with `options.type` `SCHEDULE` or `RECURRING` (and `competenceDate` as the day of the first run) nothing is issued now: the whole NF-e is checked as `POST /invoices/validate` does, and the answer is `202` with the schedule (`type: \"nfe\"`). Each run, at 09:00 America/Sao_Paulo on business days, issues the NF-e as it was saved: items and prices stay as they are, because Corvo does not control stock. The credit is used at the run. If the SEFAZ is down at the run, the note is queued as usual; if the note is refused (invalid, company not ready, production closed, no credits), the attempt fails and the third failure in a row pauses the schedule. A NFC-e cannot be scheduled: it answers `422 INVOICE_OPERATION_NOT_SUPPORTED`.\n\n**With `type: \"nfce\"`:** Issues a NFC-e (model 65, sale to the final consumer, Simples Nacional, homologation only, QR Code v3 online, no CSC). Same body as the dry-run `POST /invoices/validate` with `type: \"nfce\"`; the consumer is optional. Same rules as the NF-e: `Idempotency-Key` required, `202` with `{ type: \"nfce\", id, status: \"queued\" }`, the result by webhook (`nfce.document.*`) or `GET /invoices/{id}`, one credit reserved in `live`. The note carries `qrCode` and `urlChave` once the first attempt is built.\n\n**Off-line NFC-e (`contingency: \"offline\"`):** the PDV asks for the contingency `tpEmis` 9. Corvo numbers, signs and answers **`201` at once** with `{ type: \"nfce\", id, status: \"contingency_pending\", accessKey, qrCode, xmlUrl, pdfUrl }`; the DANFCE says \"EMITIDA EM CONTINGÊNCIA\". Nothing is sent to the SEFAZ in this call: Corvo transmits when the authority answers and warns by e-mail and by webhook `nfce.contingency.deadline_near` after 20 hours (the limit is 24). Without `contingency`, a company that turned on \"issue off-line automatically\" gets the same answer when the SEFAZ cannot be reached; otherwise the NFC-e goes the normal way. A state with no off-line QR Code address answers `422 NFCE_OFFLINE_NOT_AVAILABLE`. The note can still be rejected after it was handed to the consumer: fix it with `PUT /invoices/{id}` (only the description, barcode, NCM, CEST, unit and `additionalInfo` may change, `422 NFCE_CONTINGENCY_FIELD_LOCKED` otherwise).\n\nPermission: `nfse.invoices.issue` or `nfe.documents.issue`.",
+        "description": "Issues an NFS-e for a company. Issuing is asynchronous: the answer is 202 with the invoice `queued`, and the final result comes by webhook or by polling `GET /invoices/{id}`. In `live`, each accepted invoice reserves one credit. With `options.type` `SCHEDULE` or `RECURRING` nothing is issued now: the answer is the schedule (see Schedules). Send `Idempotency-Key` to make retries safe. A test key issues on the restricted-production environment, with no fiscal value. With a `customer` that has a CPF/CNPJ, `customer.name` is required (`422`) unless that CPF/CNPJ was saved from an earlier invoice; a saved customer also fills the address when the request has none (needed when the ISS is withheld).\n\n**With `type: \"nfe\"`:** Issues an NF-e (model 55, Simples Nacional; the person informs CFOP, NCM, CSOSN `102`, `101`, `400` or `500`, and origin in each item). The answer is asynchronous: `202` with the `id` and `status: queued`; the result comes by webhook (`nfe.document.*`) or by `GET /invoices/{id}`. Same body as `POST /invoices/validate`, which is the way to check a note without issuing it.\n\n`Idempotency-Key` (1 to 200 characters) is **required**: without it the answer is `400 IDEMPOTENCY_KEY_REQUIRED`. Repeating a key with the same body answers `200` with the same `id` and `replayed: true`; with another body, `409 IDEMPOTENCY_KEY_REUSED`.\n\nEverything that can be refused is refused here with `422` and nothing is saved or charged: `type` `validation` (fix the fields in `details`) or `configuration` (`COMPANY_NFE_INCOMPLETE`, `NFE_PRODUCTION_DISABLED`; a NFC-e from a state that has no NFC-e addresses yet answers `UF_NOT_ENABLED`). Every workspace can issue in `test`; `live` needs the operator to enable production (`NFE_PRODUCTION_ENABLED`, off by default): until then the answer is `NFE_PRODUCTION_DISABLED`. In `live`, each accepted NF-e reserves one credit, given back if the note ends rejected, denied or discarded.\n\n**Scheduling an NF-e:** with `options.type` `SCHEDULE` or `RECURRING` (and `competenceDate` as the day of the first run) nothing is issued now: the whole NF-e is checked as `POST /invoices/validate` does, and the answer is `202` with the schedule (`type: \"nfe\"`). Each run, at 09:00 America/Sao_Paulo on business days, issues the NF-e as it was saved: items and prices stay as they are, because Corvo does not control stock. The credit is used at the run. If the SEFAZ is down at the run, the note is queued as usual; if the note is refused (invalid, company not ready, production closed, no credits), the attempt fails and the third failure in a row pauses the schedule. A NFC-e cannot be scheduled: it answers `422 INVOICE_OPERATION_NOT_SUPPORTED`.\n\n**With `type: \"nfce\"`:** Issues a NFC-e (model 65, sale to the final consumer, Simples Nacional, QR Code v3 online, no CSC; `live` as for the NF-e). Same body as the dry-run `POST /invoices/validate` with `type: \"nfce\"`; the consumer is optional. Same rules as the NF-e: `Idempotency-Key` required, `202` with `{ type: \"nfce\", id, status: \"queued\" }`, the result by webhook (`nfce.document.*`) or `GET /invoices/{id}`, one credit reserved in `live`. The note carries `qrCode` and `urlChave` once the first attempt is built.\n\n**Off-line NFC-e (`contingency: \"offline\"`):** the PDV asks for the contingency `tpEmis` 9. Corvo numbers, signs and answers **`201` at once** with `{ type: \"nfce\", id, status: \"contingency_pending\", accessKey, qrCode, xmlUrl, pdfUrl }`; the DANFCE says \"EMITIDA EM CONTINGÊNCIA\". Nothing is sent to the SEFAZ in this call: Corvo transmits when the authority answers and warns by e-mail and by webhook `nfce.contingency.deadline_near` after 20 hours (the limit is 24). Without `contingency`, a company that turned on \"issue off-line automatically\" gets the same answer when the SEFAZ cannot be reached; otherwise the NFC-e goes the normal way. A state with no off-line QR Code address answers `422 NFCE_OFFLINE_NOT_AVAILABLE`. The note can still be rejected after it was handed to the consumer: fix it with `PUT /invoices/{id}` (only the description, barcode, NCM, CEST, unit and `additionalInfo` may change, `422 NFCE_CONTINGENCY_FIELD_LOCKED` otherwise).\n\nPermission: `nfse.invoices.issue` or `nfe.documents.issue`.",
         "operationId": "invoices_create",
         "parameters": [
           {
@@ -6727,7 +7648,7 @@
     },
     "/invoices/{id}": {
       "get": {
-        "description": "Returns the invoice in its current state. Issuing is asynchronous: poll this route or use the invoice webhooks until `status` is final.\n\n**For an NF-e:** The NF-e with its state, number, key and protocol. While it is `reconciliation_required` or `manual_review`, `lastError.type` is `communication`: the SEFAZ did not answer and Corvo checks by the key, you must not issue it again. A SEFAZ rejection has `lastError.type` `validation`, the cStat in `lastError.code` and, for the known ones, a `hint`.\n\n**For a NFC-e:** Same as the NF-e, with `type: \"nfce\"`, `model: 65`, `recipient` `null` when the consumer was not identified, and the `qrCode` and `urlChave` of the current attempt.\n\nPermission: `nfse.invoices.view` or `nfe.documents.view`.",
+        "description": "Returns the invoice in its current state. Issuing is asynchronous: poll this route or use the invoice webhooks until `status` is final.\n\n**For an NF-e:** The NF-e with its state, number, key and protocol. While it is `reconciliation_required` or `manual_review`, `lastError.type` is `communication`: the SEFAZ did not answer and Corvo checks by the key, you must not issue it again. A SEFAZ rejection has `lastError.type` `validation`, the cStat in `lastError.code` and, for the known ones, a `hint`.\n\n**For a NFC-e:** Same as the NF-e, with `type: \"nfce\"`, `model: 65`, `recipient` `null` when the consumer was not identified, and the `qrCode` and `urlChave` of the current attempt.\n\n**Office mode (NFS-e):** `certificate.id` is the certificate that signed the last attempt and `authorizedBy` says who asked for the note (`type` and a `label`, never an id). A note refused because the company did not grant the power of attorney to the office is `rejected` with `lastErrorCode` `NFSE_PROXY_NOT_AUTHORIZED` and a message saying what to do. An NF-e or NFC-e cannot use an office certificate: 422 `ERROR_PROXY_CERTIFICATE_NOT_ALLOWED` (the company needs its own certificate).\n\nPermission: `nfse.invoices.view` or `nfe.documents.view`.",
         "operationId": "invoices_get",
         "parameters": [
           {
@@ -8803,7 +9724,7 @@
     },
     "/invoices/validate": {
       "post": {
-        "description": "Dry-run of `POST /invoices` with `type: \"nfe\"` (same body): runs the company checks, every validator and the official XSD, and answers `200` with `accessKeyPreview` (the key the next NF-e would get; it changes at each call) or `422` with all the problems at once. Nothing is saved, no credit is used and the SEFAZ is not called. Add `?includeXml=true` to get the preview XML (without a real signature).\n\nA `422` has `type` `validation` (fix the fields in `details`, `NFE_VALIDATION_FAILED`) or `configuration` (complete the company or use a test key: `COMPANY_NFE_INCOMPLETE`, `NFE_PRODUCTION_DISABLED`, and `UF_NOT_ENABLED` for a NFC-e from a state with no NFC-e addresses yet). In `live`, while production is not turned on, the answer is `422 NFE_PRODUCTION_DISABLED`; use a test key.\n\n**With `type: \"nfce\"`:** the same dry-run for a NFC-e (model 65, sale to the final consumer, homologation only): the consumer is optional (the CPF or CNPJ is required from the limit of the state, R$ 10.000,00 by default, and for a delivery sale, `indPres` 4), payments may carry the `card` group, and the preview XML has the QR Code (`infNFeSupl`). Besides `NFE_VALIDATION_FAILED`, the issues can be `NFCE_CONSUMER_ID_REQUIRED`, `NFCE_DELIVERY_ADDRESS_REQUIRED`, `NFCE_IND_PRES_INVALID`, `NFCE_CARD_DATA_REQUIRED`, `NFCE_CARD_BRAND_INVALID`, `NFCE_CARD_NOT_ALLOWED`, `NFCE_NO_PAYMENT_AMOUNT` and `NFCE_SCOPE_NOT_SUPPORTED`.\n\nPermission: `nfe.documents.issue`.",
+        "description": "Dry-run of `POST /invoices` with `type: \"nfe\"` (same body): runs the company checks, every validator and the official XSD, and answers `200` with `accessKeyPreview` (the key the next NF-e would get; it changes at each call) or `422` with all the problems at once. Nothing is saved, no credit is used and the SEFAZ is not called. Add `?includeXml=true` to get the preview XML (without a real signature).\n\nA `422` has `type` `validation` (fix the fields in `details`, `NFE_VALIDATION_FAILED`) or `configuration` (complete the company or use a test key: `COMPANY_NFE_INCOMPLETE`, `NFE_PRODUCTION_DISABLED`, and `UF_NOT_ENABLED` for a NFC-e from a state with no NFC-e addresses yet). In `live`, while the operator has not enabled production (`NFE_PRODUCTION_ENABLED`), the answer is `422 NFE_PRODUCTION_DISABLED`; use a test key.\n\n**With `type: \"nfce\"`:** the same dry-run for a NFC-e (model 65, sale to the final consumer): the consumer is optional (the CPF or CNPJ is required from the limit of the state, R$ 10.000,00 by default, and for a delivery sale, `indPres` 4), payments may carry the `card` group, and the preview XML has the QR Code (`infNFeSupl`). Besides `NFE_VALIDATION_FAILED`, the issues can be `NFCE_CONSUMER_ID_REQUIRED`, `NFCE_DELIVERY_ADDRESS_REQUIRED`, `NFCE_IND_PRES_INVALID`, `NFCE_CARD_DATA_REQUIRED`, `NFCE_CARD_BRAND_INVALID`, `NFCE_CARD_NOT_ALLOWED`, `NFCE_NO_PAYMENT_AMOUNT` and `NFCE_SCOPE_NOT_SUPPORTED`.\n\nPermission: `nfe.documents.issue`.",
         "operationId": "invoices_validate",
         "parameters": [
           {
@@ -9753,6 +10674,151 @@
         "x-required-permissions": [
           "nfse.invoices.view",
           "nfe.documents.view"
+        ]
+      }
+    },
+    "/settings": {
+      "get": {
+        "description": "The workspace settings of the office mode: whether it is on, the default DPS series for new companies and whether this installation offers it. Needs `nfse.companies.view`.\n\nPermission: `nfse.companies.view`.",
+        "operationId": "settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Settings"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Get the workspace settings of the office mode",
+        "tags": [
+          "Settings"
+        ],
+        "x-required-permissions": [
+          "nfse.companies.view"
+        ]
+      },
+      "patch": {
+        "description": "Turns the office mode on or off and sets the default DPS series of new companies; omitted fields stay. Turning it on answers 422 `ERROR_PROXY_MODE_UNAVAILABLE` when the installation does not offer it. Turning it off answers 409 `ERROR_PROXY_MODE_IN_USE` while companies still issue with an office certificate. `defaultDpsSeries` `null` goes back to the default of the mode (2 in the office mode, 1 otherwise). Needs `settings.manage`.\n\nPermission: `settings.manage`.",
+        "operationId": "settings_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenantSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Settings"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Update the workspace settings of the office mode",
+        "tags": [
+          "Settings"
+        ],
+        "x-required-permissions": [
+          "settings.manage"
         ]
       }
     },
@@ -10782,7 +11848,19 @@
               "ERROR_IMPORT_EMIT_FAILED",
               "ERROR_TAX_CALCULATION_UNAVAILABLE",
               "ERROR_TAX_REGIME_NOT_SUPPORTED",
-              "ERROR_SERVER_BUSY"
+              "ERROR_SERVER_BUSY",
+              "ERROR_PROXY_MODE_UNAVAILABLE",
+              "ERROR_PROXY_MODE_DISABLED",
+              "ERROR_PROXY_MODE_IN_USE",
+              "ERROR_CERTIFICATE_IN_USE",
+              "ERROR_CERTIFICATE_NOT_IN_TENANT",
+              "ERROR_CERTIFICATE_NOT_ACTIVE",
+              "ERROR_CERTIFICATE_ALREADY_EXISTS",
+              "ERROR_PROXY_CERTIFICATE_NOT_ALLOWED",
+              "ERROR_CERTIFICATE_DETACH_NOT_ALLOWED",
+              "ERROR_DPS_SERIES_LOCKED",
+              "ERROR_DPS_SERIES_INVALID",
+              "ERROR_BATCH_TOO_LARGE"
             ]
           },
           "details": {
@@ -10921,6 +11999,27 @@
         ],
         "type": "object"
       },
+      "ApproximateTaxRates": {
+        "properties": {
+          "federal": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "municipal": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 10,
+            "type": "string"
+          }
+        },
+        "required": [
+          "federal",
+          "municipal"
+        ],
+        "type": "object"
+      },
       "BillingPlan": {
         "properties": {
           "plan": {
@@ -11040,6 +12139,7 @@
           "usage": {
             "properties": {
               "active_companies": {
+                "description": "Live (production) companies that were not deleted; test companies are not counted.",
                 "type": "integer"
               },
               "avulso_balance": {
@@ -11065,6 +12165,7 @@
                 "type": "integer"
               },
               "max_active_companies": {
+                "description": "Live companies the plan allows (999999 means no limit); informative, it blocks no emission.",
                 "type": "integer"
               },
               "monthly_allowance": {
@@ -11254,7 +12355,7 @@
             "type": "number"
           },
           "vTotTrib": {
-            "description": "Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out, Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins.",
+            "description": "Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out, Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins. If the table or the NCM is missing, vTotTrib stays out and the answer warns `IBPT_TABLE_UNAVAILABLE` or `IBPT_NCM_NOT_FOUND`.",
             "minimum": 0,
             "type": "number"
           }
@@ -11428,7 +12529,9 @@
       "Certificate": {
         "properties": {
           "companyId": {
+            "description": "The company the certificate was uploaded for; null for an office certificate shared by several companies.",
             "format": "uuid",
+            "nullable": true,
             "type": "string"
           },
           "createdAt": {
@@ -11445,6 +12548,14 @@
           "issuer": {
             "type": "string"
           },
+          "purpose": {
+            "description": "`company`: the own certificate of the company. `proxy`: an office certificate shared by several companies.",
+            "enum": [
+              "company",
+              "proxy"
+            ],
+            "type": "string"
+          },
           "serialNumber": {
             "type": "string"
           },
@@ -11453,6 +12564,7 @@
             "type": "string"
           },
           "subject": {
+            "description": "The subject of the certificate. For an office certificate only the name of the holder, never the CPF or CNPJ.",
             "type": "string"
           },
           "validFrom": {
@@ -11467,6 +12579,7 @@
         "required": [
           "id",
           "companyId",
+          "purpose",
           "serialNumber",
           "issuer",
           "subject",
@@ -11597,6 +12710,13 @@
             "nullable": true,
             "type": "string"
           },
+          "openingDate": {
+            "description": "Date the CNPJ opened, when the registry says.",
+            "example": "2026-11-24",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
           "secondaryCnaes": {
             "items": {
               "properties": {
@@ -11691,12 +12811,23 @@
             "nullable": true,
             "type": "string"
           },
+          "certificateId": {
+            "description": "The certificate the company issues with: its own or an office certificate. Null when it has none.",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
           },
           "defaultServiceCode": {
             "nullable": true,
+            "type": "string"
+          },
+          "dpsSeries": {
+            "description": "The DPS series of the company, a number from 1 to 99999. Change it with `PUT /companies/{id}/dps-sequence`, only before the first DPS number is reserved.",
+            "example": "1",
             "type": "string"
           },
           "environment": {
@@ -11727,11 +12858,38 @@
             "nullable": true,
             "type": "string"
           },
+          "openingDate": {
+            "description": "Date the CNPJ opened. Sizes the MEI yearly limit of the first year. Filled from the public CNPJ registry when it is not sent.",
+            "example": "2026-11-24",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "proxyCheckedAt": {
+            "description": "When `proxyStatus` was last confirmed.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "proxyLastError": {
+            "description": "A readable explanation of the last refusal, set while `proxyStatus` is `problem`. Any CPF or CNPJ in it is hidden.",
+            "nullable": true,
+            "type": "string"
+          },
+          "proxyStatus": {
+            "description": "Office mode: whether the power of attorney of the office certificate was last seen working (`ok`), refused by the government (`problem`) or not tried yet (`unknown`). Always `unknown` with the own certificate of the company. Filter the list with `?proxyStatus=`.",
+            "enum": [
+              "unknown",
+              "ok",
+              "problem"
+            ],
+            "type": "string"
+          },
           "sendMunicipalReg": {
             "type": "boolean"
           },
           "setupGaps": {
-            "description": "What is still missing before the company can issue (for example `certificate`).",
+            "description": "What is still missing before the company can issue, in test and in live (for example `certificate`: no active A1 certificate).",
             "items": {
               "type": "string"
             },
@@ -11803,6 +12961,9 @@
           "legalName",
           "taxId",
           "fiscalSchemaVersion",
+          "certificateId",
+          "dpsSeries",
+          "proxyStatus",
           "environment",
           "status",
           "setupGaps",
@@ -11845,6 +13006,94 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "CompanyBatchItem": {
+        "properties": {
+          "aliquota": {
+            "description": "Simples Nacional only: effective total rate (%) of the DAS. A Simples Nacional row without it fails with SIMPLES_RATE_REQUIRED.",
+            "example": "6.54",
+            "maxLength": 6,
+            "type": "string"
+          },
+          "cnpj": {
+            "description": "CNPJ of the company, with or without punctuation.",
+            "example": "11222333000181",
+            "maxLength": 18,
+            "type": "string"
+          },
+          "regime": {
+            "description": "Tax regime. Omitted: taken from the public CNPJ registry (MEI or Simples Nacional); when the registry does not say, the row fails with REGIME_REQUIRED.",
+            "enum": [
+              "MEI",
+              "Simples Nacional",
+              "Lucro Presumido",
+              "Lucro Real"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "cnpj"
+        ],
+        "type": "object"
+      },
+      "CompanyBatchResult": {
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "integer"
+          },
+          "exists": {
+            "type": "integer"
+          },
+          "results": {
+            "description": "One answer per sent row, in the same order.",
+            "items": {
+              "properties": {
+                "cnpj": {
+                  "description": "The CNPJ of the row, digits only.",
+                  "type": "string"
+                },
+                "code": {
+                  "description": "Why the row failed: `CNPJ_INVALID`, `CNPJ_NOT_FOUND`, `CNPJ_LOOKUP_UNAVAILABLE`, `CNPJ_INACTIVE`, `REGIME_REQUIRED`, `SIMPLES_RATE_REQUIRED`, `MUNICIPALITY_UNKNOWN`, `TAX_REGIME_NOT_SUPPORTED`, `INVALID_DATA`, `QUOTA_EXCEEDED` (the plan limit; the rows after it are not tried), `CERTIFICATE_LINK_FAILED` or `COMPANY_CREATE_FAILED`.",
+                  "type": "string"
+                },
+                "companyId": {
+                  "description": "The company of the row, when it was created (also on `CERTIFICATE_LINK_FAILED`).",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "status": {
+                  "description": "`created`: the company was registered. `exists`: the workspace already had it, nothing changed. `error`: this row failed, see `code`.",
+                  "enum": [
+                    "created",
+                    "exists",
+                    "error"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cnpj",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results",
+          "created",
+          "exists",
+          "errors"
+        ],
         "type": "object"
       },
       "CompleteCustomer": {
@@ -11893,6 +13142,28 @@
         ],
         "type": "object"
       },
+      "CreateCompaniesBatch": {
+        "properties": {
+          "certificateId": {
+            "description": "Office (proxy) certificate every company in the call will issue with. Needs the office mode on and the permission to view certificates.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "items": {
+            "description": "Companies to register, at most 100 per call. The public registration data comes from the CNPJ registry.",
+            "items": {
+              "$ref": "#/components/schemas/CompanyBatchItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "CreateCompany": {
         "properties": {
           "address": {
@@ -11902,6 +13173,11 @@
             "description": "Default national service classification (cTribNac, 6 digits).",
             "example": "010101",
             "maxLength": 6,
+            "type": "string"
+          },
+          "dpsSeries": {
+            "description": "DPS series the company starts with, a number from 1 to 99999. Omitted: the workspace default (2 in office mode, 1 otherwise).",
+            "example": "2",
             "type": "string"
           },
           "legalName": {
@@ -11916,6 +13192,13 @@
           },
           "municipalReg": {
             "nullable": true,
+            "type": "string"
+          },
+          "openingDate": {
+            "description": "Date the CNPJ opened. In the year it opened, the MEI yearly limit is proportional to the months open (the opening month counts in full). Filled from the public CNPJ registry when omitted.",
+            "example": "2024-03-15",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
           },
           "sendMunicipalReg": {
@@ -12215,12 +13498,28 @@
       },
       "CreateServiceTaxProfile": {
         "properties": {
+          "approximateTaxRates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApproximateTaxRates"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true,
+                "type": "object"
+              }
+            ],
+            "description": "Approximate tax load in percent (Lei 12.741/2012, e.g. IBPT). When set, the note carries the amounts per level (`vTotTrib`) instead of `simplesRate`."
+          },
           "catalogVersion": {
             "maxLength": 40,
             "nullable": true,
             "type": "string"
           },
           "classCode": {
+            "description": "cClassTrib (6 digits). Goes together with `cst` and `operationIndicator`.",
             "maxLength": 6,
             "nullable": true,
             "type": "string"
@@ -12230,6 +13529,7 @@
             "type": "string"
           },
           "cst": {
+            "description": "IBS/CBS CST (3 digits). Send CST, `classCode` and `operationIndicator` together or leave all three empty; otherwise 422 (`incomplete_classification`).",
             "maxLength": 3,
             "nullable": true,
             "type": "string"
@@ -12266,6 +13566,7 @@
             "type": "boolean"
           },
           "municipalServiceCode": {
+            "description": "Municipal tax code (cTribMun) sent in the DPS. It must be registered for the municipality, or the Receita refuses the note (E0314).",
             "maxLength": 20,
             "nullable": true,
             "type": "string"
@@ -12275,11 +13576,13 @@
             "type": "string"
           },
           "nbsCode": {
+            "description": "NBS code (9 digits).",
             "maxLength": 9,
             "nullable": true,
             "type": "string"
           },
           "operationIndicator": {
+            "description": "cIndOp (6 digits). Goes together with `cst` and `classCode`.",
             "maxLength": 6,
             "nullable": true,
             "type": "string"
@@ -12291,6 +13594,12 @@
               "MIXED",
               "PARTNER_SALON"
             ],
+            "type": "string"
+          },
+          "pisCofinsCst": {
+            "description": "PIS/Cofins CST sent in the DPS with zeroed amounts: 04, 06, 07, 08, 09, 49 or 99.",
+            "maxLength": 2,
+            "nullable": true,
             "type": "string"
           },
           "regimeApplicability": {
@@ -12931,6 +14240,147 @@
         ],
         "type": "object"
       },
+      "ForeignTrade": {
+        "properties": {
+          "amountInCurrency": {
+            "description": "Value of the service in the foreign currency, at most 2 decimals (vServMoeda; vFatura in the NT 009 layout).",
+            "example": 1500.5,
+            "type": "number"
+          },
+          "currency": {
+            "description": "Currency of the transaction (tpMoeda): the 3 digit code of the Banco Central do Brasil table. 220 = USD, 978 = EUR, 540 = GBP.",
+            "example": "220",
+            "type": "string"
+          },
+          "exchangeContractNumber": {
+            "description": "Number of the exchange contract or of the document that proves the payment (nContCambio, 1 to 20 digits). NT 009 layout only.",
+            "example": "123456",
+            "type": "string"
+          },
+          "exportRegistrationNumber": {
+            "description": "Export registration number (nRE; nDUE in the NT 009 layout, 14 characters). Required when temporaryGoodsMovement is 3; not allowed when it is 1.",
+            "maxLength": 14,
+            "type": "string"
+          },
+          "importDeclarationNumber": {
+            "description": "Import declaration number (nDI; nDUIMP in the NT 009 layout, 15 characters). Required when temporaryGoodsMovement is 2; not allowed when it is 1.",
+            "maxLength": 15,
+            "type": "string"
+          },
+          "invoiceNumber": {
+            "description": "Number of the invoice or document that proves the transaction (nFatura, 1 to 20 digits). NT 009 layout only.",
+            "example": "2026001",
+            "type": "string"
+          },
+          "relationship": {
+            "description": "Relationship between provider and customer (vincPrest). 0 = Sem vínculo com o Tomador/Prestador; 1 = Controlada; 2 = Controladora; 3 = Coligada; 4 = Matriz; 5 = Filial ou sucursal; 6 = Outro vínculo.",
+            "enum": [
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6"
+            ],
+            "example": "0",
+            "type": "string"
+          },
+          "resultCountry": {
+            "description": "Country where the result of the service happened (cPaisResult), ISO 3166-1 alpha-2. Send it only in the export scenarios where the Sefin requires it (rule E0590).",
+            "example": "US",
+            "type": "string"
+          },
+          "sendToMdic": {
+            "description": "Whether the invoice is shared with the MDIC (mdic). 0 = Não enviar para o MDIC; 1 = Enviar para o MDIC. Sent as 0 when omitted.",
+            "enum": [
+              "0",
+              "1"
+            ],
+            "type": "string"
+          },
+          "serviceMode": {
+            "description": "Service mode (mdPrestacao). 1 = Transfronteiriço; 2 = Consumo no Brasil; 3 = Movimento Temporário de Pessoas Físicas; 4 = Consumo no Exterior; 5 = Consumo concomitante no território nacional e exterior. Mode 5 only exists in the NT 009 layout.",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "example": "1",
+            "type": "string"
+          },
+          "supportMechanismProvider": {
+            "description": "Foreign trade support mechanism used by the provider (mecAFComexP). 01 = Nenhum; 02 = ACC - Adiantamento sobre Contrato de Câmbio - Redução a Zero do IR e do IOF; 03 = ACE - Adiantamento sobre Cambiais Entregues - Redução a Zero do IR e do IOF; 04 = BNDES-Exim Pós-Embarque - Serviços; 05 = BNDES-Exim Pré-Embarque - Serviços; 06 = FGE - Fundo de Garantia à Exportação; 07 = PROEX - Equalização; 08 = PROEX - Financiamento.",
+            "enum": [
+              "01",
+              "02",
+              "03",
+              "04",
+              "05",
+              "06",
+              "07",
+              "08"
+            ],
+            "example": "01",
+            "type": "string"
+          },
+          "supportMechanismTaker": {
+            "description": "Foreign trade support mechanism used by the customer (mecAFComexT). 10 = Material Aeronáutico; 11 = Promoção de Bens no Exterior; 12 = Promoção de Dest. Turísticos Brasileiros; 13 = Promoção do Brasil no Exterior; 14 = Promoção Serviços no Exterior; 15 = RECINE; 16 = RECOPA; 17 = Registro e Manutenção de marcas, patentes e cultivares; 18 = REICOMP; 19 = REIDI; 20 = REPENEC; 21 = REPES; 22 = RETAERO; 23 = RETID; 24 = Royalties, Assistência Técnica, Científica e Assemelhados; 25 = Serviços de avaliação da conformidade vinculados aos Acordos da OMC; 26 = ZPE; 01 = Nenhum; 02 = Adm. Pública e Repr. Internacional; 03 = Aluguéis e Arrend. Mercantil de máquinas, equip., embarc. e aeronaves; 04 = Arrendamento Mercantil de aeronave para empresa de transporte aéreo público; 05 = Comissão a agentes externos na exportação; 06 = Despesas de armazenagem, mov. e transporte de carga no exterior; 07 = Eventos FIFA (subsidiária); 08 = Eventos FIFA; 09 = Fretes, arrendamentos de embarcações ou aeronaves e outros.",
+            "enum": [
+              "10",
+              "11",
+              "12",
+              "13",
+              "14",
+              "15",
+              "16",
+              "17",
+              "18",
+              "19",
+              "20",
+              "21",
+              "22",
+              "23",
+              "24",
+              "25",
+              "26",
+              "01",
+              "02",
+              "03",
+              "04",
+              "05",
+              "06",
+              "07",
+              "08",
+              "09"
+            ],
+            "example": "01",
+            "type": "string"
+          },
+          "temporaryGoodsMovement": {
+            "description": "Link to a temporary movement of goods (movTempBens). 1 = Não; 2 = Vinculada - Declaração Única de Importação; 3 = Vinculada - Declaração Única de Exportação.",
+            "enum": [
+              "1",
+              "2",
+              "3"
+            ],
+            "example": "1",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serviceMode",
+          "relationship",
+          "currency",
+          "amountInCurrency",
+          "supportMechanismProvider",
+          "supportMechanismTaker",
+          "temporaryGoodsMovement"
+        ],
+        "type": "object"
+      },
       "GetDownloadUrl": {
         "properties": {
           "format": {
@@ -13548,6 +14998,10 @@
             "example": "woovi",
             "type": "string"
           },
+          "remembersCustomer": {
+            "description": "True when the platform names a subscription that always bills the same customer: once an invoice goes out for this sale, Corvo remembers the customer for the next charges of that subscription.",
+            "type": "boolean"
+          },
           "sendEmail": {
             "description": "Whether the invoice would be e-mailed to the customer.",
             "type": "boolean"
@@ -13592,7 +15046,8 @@
           "updatedAt",
           "service",
           "lastError",
-          "sendEmail"
+          "sendEmail",
+          "remembersCustomer"
         ],
         "type": "object"
       },
@@ -13844,6 +15299,21 @@
             "nullable": true,
             "type": "string"
           },
+          "authorizedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceRequester"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true,
+                "type": "object"
+              }
+            ],
+            "description": "Who asked for the note: only the kind of requester and a label, never the id of a user or an API key."
+          },
           "cancellationDescription": {
             "description": "Justification given when the cancellation was requested",
             "nullable": true,
@@ -13871,6 +15341,21 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SigningCertificate"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true,
+                "type": "object"
+              }
+            ],
+            "description": "The certificate that signed the last attempt that reached the government (an office certificate in the office mode). Null when none yet, or for a simulated note. Never carries the holder tax id."
           },
           "companyId": {
             "format": "uuid",
@@ -14102,6 +15587,29 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "warnings": {
+            "description": "Only on the answer that issues the note, when it passes the yearly MEI limit. The note is issued all the same.",
+            "items": {
+              "properties": {
+                "code": {
+                  "enum": [
+                    "MEI_LIMIT_EXCEEDED",
+                    "MEI_LIMIT_TOLERANCE_EXCEEDED"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -14137,6 +15645,8 @@
           "documentsReadyAt",
           "lastEmailStatus",
           "lastEmailSentAt",
+          "certificate",
+          "authorizedBy",
           "createdAt",
           "updatedAt"
         ],
@@ -14477,7 +15987,7 @@
       "InvoiceCustomer": {
         "properties": {
           "address": {
-            "$ref": "#/components/schemas/CustomerAddress"
+            "$ref": "#/components/schemas/InvoiceCustomerAddress"
           },
           "email": {
             "description": "Where the invoice is e-mailed when `email` is true.",
@@ -14493,13 +16003,62 @@
             "description": "Customer outside Brazil. Cannot be sent with taxId (CPF/CNPJ) or address; name is then required. It does not declare a service export: the invoice keeps its tax treatment."
           },
           "name": {
-            "description": "Customer name. May be omitted when the customer was already saved: the name is filled from the CPF/CNPJ.",
+            "description": "Customer name. May be omitted only when the customer was already saved: the name is then filled from the CPF/CNPJ. Otherwise it is required (422 customer.name).",
             "example": "Maria Souza",
             "type": "string"
           },
           "taxId": {
             "description": "CPF (11 digits) or CNPJ (14 digits), punctuation optional.",
             "example": "12345678909",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "InvoiceCustomerAddress": {
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "cityCode": {
+            "description": "IBGE code of the customer city, 7 digits (DPS cMun). Required when the ISS is withheld.",
+            "example": "3550308",
+            "pattern": "^\\d{7}$",
+            "type": "string"
+          },
+          "complement": {
+            "maxLength": 156,
+            "nullable": true,
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "district": {
+            "description": "District (DPS xBairro). Required when the ISS is withheld.",
+            "example": "Centro",
+            "maxLength": 60,
+            "type": "string"
+          },
+          "municipalityCode": {
+            "description": "Incidence municipality (7 digits, IBGE code), when known. Used as the city code when `cityCode` is not sent.",
+            "example": "3550308",
+            "pattern": "^\\d{7}$",
+            "type": "string"
+          },
+          "number": {
+            "description": "Street number (DPS nro). Required when the ISS is withheld.",
+            "example": "100",
+            "maxLength": 60,
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "street": {
+            "type": "string"
+          },
+          "zip": {
             "type": "string"
           }
         },
@@ -14690,6 +16249,23 @@
         ],
         "type": "object"
       },
+      "InvoiceRequester": {
+        "properties": {
+          "label": {
+            "description": "A readable name of the kind.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The kind of requester.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "label"
+        ],
+        "type": "object"
+      },
       "InvoiceReviewResult": {
         "properties": {
           "results": {
@@ -14773,6 +16349,14 @@
             ],
             "description": "RTC fiscal classification for the service. Optional; passed through to the fiscal engine."
           },
+          "foreignTrade": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ForeignTrade"
+              }
+            ],
+            "description": "Foreign trade data (DPS serv/comExt). Required when `customer.foreign` is sent: without it the Sefin rejects the invoice with E0330, so the API answers 422 before queueing."
+          },
           "municipalityCode": {
             "description": "Place of service (7 digits). Inherits company.municipalityCode when omitted.",
             "example": "3550308",
@@ -14807,11 +16391,30 @@
             "format": "date-time",
             "type": "string"
           },
+          "customerName": {
+            "description": "Who the note is for; null on a sale to an unidentified consumer.",
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "description": "The service (NFS-e) or the first item (NF-e, NFC-e).",
+            "nullable": true,
+            "type": "string"
+          },
           "environment": {
             "enum": [
               "test",
               "live"
             ],
+            "type": "string"
+          },
+          "errorCode": {
+            "description": "Only on `rejected`, `denied` and `failed`.",
+            "nullable": true,
+            "type": "string"
+          },
+          "errorMessage": {
+            "nullable": true,
             "type": "string"
           },
           "externalId": {
@@ -14827,10 +16430,25 @@
             "nullable": true,
             "type": "string"
           },
+          "itemCount": {
+            "description": "NF-e and NFC-e only.",
+            "nullable": true,
+            "type": "integer"
+          },
           "number": {
             "description": "NFS-e number or NF-e number.",
             "nullable": true,
             "type": "integer"
+          },
+          "portalFlag": {
+            "description": "NFS-e only: what the national portal says of the note.",
+            "nullable": true,
+            "type": "string"
+          },
+          "scheduledFor": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "status": {
             "description": "The state, in the vocabulary of the type (NFS-e or NF-e statuses).",
@@ -14856,7 +16474,117 @@
           "amount",
           "externalId",
           "issuedAt",
-          "createdAt"
+          "createdAt",
+          "customerName",
+          "description",
+          "itemCount",
+          "scheduledFor",
+          "portalFlag",
+          "errorCode",
+          "errorMessage"
+        ],
+        "type": "object"
+      },
+      "MeiLimit": {
+        "properties": {
+          "applicable": {
+            "description": "False when the current fiscal profile of the company is not MEI: only `applicable` and `year` come back.",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "Yearly limit in reais (`MEI_ANNUAL_LIMIT`, 81000 by default). Proportional in the year the company opened.",
+            "type": "number"
+          },
+          "note": {
+            "description": "NF-e and NFC-e issued outside Corvo only count when typed in manually.",
+            "type": "string"
+          },
+          "openingDate": {
+            "example": "2026-11-24",
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "percentUsed": {
+            "description": "Of the limit, one decimal.",
+            "type": "number"
+          },
+          "proportional": {
+            "description": "True in the year the company opened: `limit / 12 x months open`, the opening month counting in full.",
+            "type": "boolean"
+          },
+          "remaining": {
+            "description": "Up to the limit; 0 once it is passed.",
+            "type": "number"
+          },
+          "revenue": {
+            "properties": {
+              "corvo": {
+                "description": "NFS-e, NF-e and NFC-e issued by Corvo, authorized and not cancelled.",
+                "type": "number"
+              },
+              "manual": {
+                "description": "What was typed as billed outside Corvo.",
+                "type": "number"
+              },
+              "portal": {
+                "description": "NFS-e issued outside Corvo that the national portal shows, minus the ones the portal cancelled.",
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "total",
+              "corvo",
+              "portal",
+              "manual"
+            ],
+            "type": "object"
+          },
+          "status": {
+            "description": "`near` from 80% of the limit, `exceeded` above 100%, `tolerance_exceeded` above 120%.",
+            "enum": [
+              "ok",
+              "near",
+              "exceeded",
+              "tolerance_exceeded"
+            ],
+            "type": "string"
+          },
+          "toleranceLimit": {
+            "description": "Up to this value (20% above the limit) the MEI pays tax on the excess and becomes ME the next year. Above it the exclusion is retroactive to January.",
+            "type": "number"
+          },
+          "year": {
+            "example": 2026,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applicable",
+          "year"
+        ],
+        "type": "object"
+      },
+      "MeiLimitWarning": {
+        "properties": {
+          "code": {
+            "enum": [
+              "MEI_LIMIT_EXCEEDED",
+              "MEI_LIMIT_TOLERANCE_EXCEEDED"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "Plain text in Portuguese and English with the amounts. Never blocks the note.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ],
         "type": "object"
       },
@@ -15482,6 +17210,13 @@
               "nfce"
             ],
             "type": "string"
+          },
+          "warnings": {
+            "description": "Only when the note passes the yearly MEI limit. The note is issued all the same.",
+            "items": {
+              "$ref": "#/components/schemas/MeiLimitWarning"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -15662,6 +17397,29 @@
           "xMotivo",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "NfeIntermediary": {
+        "properties": {
+          "cnpj": {
+            "description": "CNPJ of the platform (marketplace) where the sale was made.",
+            "example": "00.000.000/0001-91",
+            "maxLength": 18,
+            "minLength": 14,
+            "type": "string"
+          },
+          "id": {
+            "description": "`idCadIntTran`: the name or id of the seller registered on the platform.",
+            "example": "minhaloja",
+            "maxLength": 60,
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "required": [
+          "cnpj",
+          "id"
         ],
         "type": "object"
       },
@@ -15902,7 +17660,7 @@
             "type": "number"
           },
           "vTotTrib": {
-            "description": "Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out, Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins.",
+            "description": "Approximate value of the taxes of the item (Lei 12.741/2012), up to 2 decimals. Left out, Corvo fills it from the IBPT table (by NCM and the UF of the issuer); what you send wins. If the table or the NCM is missing, vTotTrib stays out and the answer warns `IBPT_TABLE_UNAVAILABLE` or `IBPT_NCM_NOT_FOUND`.",
             "minimum": 0,
             "type": "number"
           }
@@ -15979,6 +17737,43 @@
             "type": "number"
           }
         },
+        "type": "object"
+      },
+      "NfeMarketplace": {
+        "properties": {
+          "cnpj": {
+            "description": "CNPJ of the platform, 14 characters without punctuation.",
+            "type": "string"
+          },
+          "companyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "How you call it, e.g. \"TikTok Shop\".",
+            "type": "string"
+          },
+          "storeId": {
+            "description": "Your store id on the platform (NF-e `idCadIntTran`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "companyId",
+          "name",
+          "cnpj",
+          "storeId",
+          "createdAt"
+        ],
         "type": "object"
       },
       "NfeNumberGap": {
@@ -16203,6 +17998,33 @@
               1
             ],
             "type": "number"
+          },
+          "indPres": {
+            "description": "Buyer presence (`indPres`): 1 in person, 2 internet, 3 phone, 4 delivery, 5 in person outside the store, 9 other non-presential. Defaults to 2 with an `intermediary`, else 1. A non-presential sale (2, 3, 4, 9) carries `indIntermed`: 1 with an `intermediary`, else 0 (own site or channel). `indPres` 0 (NF-e that is not a sale, such as an adjustment) is not supported.",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              9
+            ],
+            "type": "number"
+          },
+          "intermediary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NfeIntermediary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true,
+                "type": "object"
+              }
+            ],
+            "description": "Sale made on a third-party platform (marketplace such as TikTok Shop): `indIntermed` 1 and `infIntermed` with the CNPJ of the platform and the id of the seller there. Not with `indPres` 5 (rule B25c-20)."
           },
           "items": {
             "items": {
@@ -16460,6 +18282,13 @@
               true
             ],
             "type": "boolean"
+          },
+          "warnings": {
+            "description": "Only when the note would pass the yearly MEI limit. It never blocks the note.",
+            "items": {
+              "$ref": "#/components/schemas/MeiLimitWarning"
+            },
+            "type": "array"
           },
           "xml": {
             "description": "The preview XML with a placeholder signature. Only with `includeXml=true`.",
@@ -17169,6 +18998,76 @@
         ],
         "type": "object"
       },
+      "ProxyCertificate": {
+        "properties": {
+          "companiesCount": {
+            "description": "How many companies issue with this certificate.",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "holderKind": {
+            "enum": [
+              "cpf",
+              "cnpj",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "holderName": {
+            "description": "The name of the certificate holder, never the CPF or CNPJ.",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "proxy"
+            ],
+            "type": "string"
+          },
+          "serialNumber": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "type": "string"
+          },
+          "validFrom": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "validUntil": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "purpose",
+          "status",
+          "serialNumber",
+          "issuer",
+          "validFrom",
+          "validUntil",
+          "holderName",
+          "holderKind",
+          "companiesCount",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "PurchasePreview": {
         "properties": {
           "totalCents": {
@@ -17206,6 +19105,7 @@
       "QuotaStatus": {
         "properties": {
           "activeCompanies": {
+            "description": "Companies of the workspace in the live (production) environment that were not deleted. Test (homologação) companies are not counted, whatever their status. It is informative: it does not block an emission.",
             "type": "integer"
           },
           "avulsoBalance": {
@@ -17231,6 +19131,7 @@
             "type": "integer"
           },
           "maxActiveCompanies": {
+            "description": "Live companies the plan allows (999999 means no limit). The plan of a workspace with only avulso credits is the free one (1). It is informative: no emission is refused for exceeding it.",
             "type": "integer"
           },
           "monthlyAllowance": {
@@ -17312,6 +19213,30 @@
           "message"
         ],
         "type": "object"
+      },
+      "ReplacedProxyCertificate": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProxyCertificate"
+          },
+          {
+            "properties": {
+              "holderChanged": {
+                "description": "True when the new certificate belongs to a different holder than the old one: check that the power of attorney also covers it.",
+                "type": "boolean"
+              },
+              "movedCompanies": {
+                "description": "How many companies moved to the new certificate.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "movedCompanies",
+              "holderChanged"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "RequestInvoiceEmail": {
         "properties": {
@@ -17458,6 +19383,25 @@
             "nullable": true,
             "type": "string"
           },
+          "foreign": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedForeignCustomer"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true,
+                "type": "object"
+              }
+            ]
+          },
+          "id": {
+            "description": "Identifier of the saved customer; use it in `/customers/{id}` for a customer abroad.",
+            "format": "uuid",
+            "type": "string"
+          },
           "indIeDest": {
             "description": "1 contributor, 2 exempt, 9 non-contributor.",
             "enum": [
@@ -17481,7 +19425,8 @@
             "type": "string"
           },
           "taxId": {
-            "description": "CPF or CNPJ, digits only.",
+            "description": "CPF or CNPJ, digits only. Null for a customer abroad (see `foreign`).",
+            "nullable": true,
             "type": "string"
           },
           "updatedAt": {
@@ -17490,6 +19435,7 @@
           }
         },
         "required": [
+          "id",
           "taxId",
           "name",
           "email",
@@ -17499,6 +19445,87 @@
           "lastUsedAt",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SavedForeignCustomer": {
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "complement": {
+            "type": "string"
+          },
+          "country": {
+            "description": "ISO 3166-1 alpha-2, never BR.",
+            "type": "string"
+          },
+          "district": {
+            "type": "string"
+          },
+          "noTaxIdReason": {
+            "description": "Why the customer has no NIF (DPS cNaoNIF).",
+            "enum": [
+              "exempt",
+              "not_required"
+            ],
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "postalCode": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "street": {
+            "type": "string"
+          },
+          "taxId": {
+            "description": "Tax id in the customer country (NIF).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "country",
+          "postalCode",
+          "city",
+          "region",
+          "street",
+          "number",
+          "district"
+        ],
+        "type": "object"
+      },
+      "SaveNfeMarketplace": {
+        "properties": {
+          "cnpj": {
+            "description": "CNPJ of the platform; punctuation is accepted.",
+            "example": "11.222.333/0001-81",
+            "maxLength": 18,
+            "minLength": 14,
+            "type": "string"
+          },
+          "name": {
+            "example": "TikTok Shop",
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "storeId": {
+            "description": "Your store id on the platform (idCadIntTran).",
+            "example": "minha-loja",
+            "maxLength": 60,
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "cnpj",
+          "storeId"
         ],
         "type": "object"
       },
@@ -17793,7 +19820,7 @@
             "type": "string"
           },
           "cst": {
-            "description": "Municipal tax code — cTribMun (3 digits, [0-9]{3}).",
+            "description": "IBS/CBS tax situation code — CST (3 digits, [0-9]{3}). Send it together with `classCode` and `operationIndicator`.",
             "example": "001",
             "pattern": "^\\d{3}$",
             "type": "string"
@@ -17828,6 +19855,11 @@
             "description": "RTC fiscal classification (nbsCode, cst, classCode, ...).",
             "type": "object"
           },
+          "foreignTrade": {
+            "additionalProperties": true,
+            "description": "Foreign trade data sent in the DPS (serv/comExt): serviceMode, relationship, currency, amountInCurrency, supportMechanismProvider, supportMechanismTaker, temporaryGoodsMovement and the optional fields.",
+            "type": "object"
+          },
           "municipalityCode": {
             "type": "string"
           },
@@ -17852,6 +19884,25 @@
       },
       "ServiceTaxProfile": {
         "properties": {
+          "approximateTaxRates": {
+            "nullable": true,
+            "properties": {
+              "federal": {
+                "type": "string"
+              },
+              "municipal": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "federal",
+              "municipal"
+            ],
+            "type": "object"
+          },
           "catalogVersion": {
             "nullable": true,
             "type": "string"
@@ -17937,6 +19988,10 @@
             ],
             "type": "string"
           },
+          "pisCofinsCst": {
+            "nullable": true,
+            "type": "string"
+          },
           "regimeApplicability": {
             "items": {
               "enum": [
@@ -18002,6 +20057,8 @@
           "classificationSource",
           "reviewStatus",
           "catalogVersion",
+          "pisCofinsCst",
+          "approximateTaxRates",
           "createdAt"
         ],
         "type": "object"
@@ -18015,10 +20072,71 @@
             "maximum": 999999999999999,
             "minimum": 0,
             "type": "integer"
+          },
+          "series": {
+            "description": "The DPS series, a number from 1 to 99999 without leading zeros. It only changes before the company reserves its first DPS number in this environment (otherwise DPS_SERIES_LOCKED). The numbering of the new series starts from scratch.",
+            "example": "2",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SetMeiManualRevenue": {
+        "properties": {
+          "amount": {
+            "description": "Reais billed outside Corvo in the year (0 clears it).",
+            "example": 12500.5,
+            "type": "number"
+          },
+          "year": {
+            "example": 2026,
+            "type": "number"
           }
         },
         "required": [
-          "lastNumber"
+          "year",
+          "amount"
+        ],
+        "type": "object"
+      },
+      "Settings": {
+        "properties": {
+          "defaultDpsSeries": {
+            "description": "The series new companies start with, set by you. Null: the default of the mode.",
+            "nullable": true,
+            "type": "string"
+          },
+          "effectiveDefaultDpsSeries": {
+            "description": "The series a new company really gets: `defaultDpsSeries`, else the default of the mode (2 in the office mode, 1 otherwise).",
+            "example": "2",
+            "type": "string"
+          },
+          "proxyMode": {
+            "description": "Whether the workspace is in the office mode: companies issue with a certificate shared by the office.",
+            "type": "boolean"
+          },
+          "proxyModeAvailable": {
+            "description": "Whether this installation lets the office mode be turned on (`NFSE_PROXY_MODE_ENABLED`).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proxyMode",
+          "defaultDpsSeries",
+          "effectiveDefaultDpsSeries",
+          "proxyModeAvailable"
+        ],
+        "type": "object"
+      },
+      "SigningCertificate": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       },
@@ -18107,6 +20225,12 @@
               }
             ]
           },
+          "certificateId": {
+            "description": "The certificate the company issues with, from the workspace (an office certificate or its own). Null detaches the company. Needs the permission to view certificates as well.",
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "defaultServiceCode": {
             "description": "Default cTribNac. Null removes the default; omission preserves it.",
             "example": "010101",
@@ -18124,6 +20248,14 @@
           },
           "municipalReg": {
             "nullable": true,
+            "type": "string"
+          },
+          "openingDate": {
+            "description": "Date the CNPJ opened (YYYY-MM-DD). In the year it opened, the MEI yearly limit is proportional to the months open. Null removes it (the full limit is used).",
+            "example": "2024-03-15",
+            "format": "date",
+            "nullable": true,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string"
           },
           "sendMunicipalReg": {
@@ -18367,12 +20499,28 @@
       },
       "UpdateServiceTaxProfile": {
         "properties": {
+          "approximateTaxRates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApproximateTaxRates"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true,
+                "type": "object"
+              }
+            ],
+            "description": "Approximate tax load in percent (Lei 12.741/2012, e.g. IBPT). When set, the note carries the amounts per level (`vTotTrib`) instead of `simplesRate`."
+          },
           "catalogVersion": {
             "maxLength": 40,
             "nullable": true,
             "type": "string"
           },
           "classCode": {
+            "description": "cClassTrib (6 digits). Goes together with `cst` and `operationIndicator`.",
             "maxLength": 6,
             "nullable": true,
             "type": "string"
@@ -18382,6 +20530,7 @@
             "type": "string"
           },
           "cst": {
+            "description": "IBS/CBS CST (3 digits). Send CST, `classCode` and `operationIndicator` together or leave all three empty; otherwise 422 (`incomplete_classification`).",
             "maxLength": 3,
             "nullable": true,
             "type": "string"
@@ -18417,6 +20566,7 @@
             "type": "boolean"
           },
           "municipalServiceCode": {
+            "description": "Municipal tax code (cTribMun) sent in the DPS. It must be registered for the municipality, or the Receita refuses the note (E0314).",
             "maxLength": 20,
             "nullable": true,
             "type": "string"
@@ -18426,11 +20576,13 @@
             "type": "string"
           },
           "nbsCode": {
+            "description": "NBS code (9 digits).",
             "maxLength": 9,
             "nullable": true,
             "type": "string"
           },
           "operationIndicator": {
+            "description": "cIndOp (6 digits). Goes together with `cst` and `classCode`.",
             "maxLength": 6,
             "nullable": true,
             "type": "string"
@@ -18442,6 +20594,12 @@
               "MIXED",
               "PARTNER_SALON"
             ],
+            "type": "string"
+          },
+          "pisCofinsCst": {
+            "description": "PIS/Cofins CST sent in the DPS with zeroed amounts: 04, 06, 07, 08, 09, 49 or 99.",
+            "maxLength": 2,
+            "nullable": true,
             "type": "string"
           },
           "regimeApplicability": {
@@ -18479,6 +20637,21 @@
         },
         "type": "object"
       },
+      "UpdateTenantSettings": {
+        "properties": {
+          "defaultDpsSeries": {
+            "description": "DPS series new companies start with, a number from 1 to 99999. null goes back to the default (2 in office mode, 1 otherwise).",
+            "example": "2",
+            "nullable": true,
+            "type": "string"
+          },
+          "proxyMode": {
+            "description": "Turns the office mode on or off. Turning it on needs the feature to be available on the installation (PROXY_MODE_UNAVAILABLE otherwise); turning it off is refused while companies still issue with an office certificate (PROXY_MODE_IN_USE).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "UpsertFiscalProfile": {
         "properties": {
           "confirm": {
@@ -18496,9 +20669,10 @@
             "type": "boolean"
           },
           "simplesApuracao": {
-            "description": "How a ME/EPP apportions federal and municipal taxes (DPS regApTribSN). Only SN (1) is supported; omit it for MEI. ISS_MUNICIPAL and REGULAR (above a sublimit) are refused.",
+            "description": "How a ME/EPP apportions federal and municipal taxes (DPS regApTribSN). SN (1): everything in the DAS. ISS_MUNICIPAL (2): above the ISS sublimit, the ISS follows the municipal rate, so the service tax profile needs issRate. REGULAR (3) is refused. Omit it for MEI.",
             "enum": [
               "SN",
+              "ISS_MUNICIPAL",
               null
             ],
             "example": "SN",

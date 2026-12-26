@@ -29,7 +29,8 @@ module CorvoNfse
     CreditTransaction = define_data(
       :id, :tenantId, :type, :amount, :description, :source, :amountBrlCents,
       :unitPriceCentsApplied, :planIdSnapshot, :reservedInvoiceId, :periodId,
-      :isReservation, :relatedTransactionId, :createdAt
+      :isReservation, :relatedTransactionId, :createdAt,
+      added: %i[metadata]
     )
 
     # A public price of a paid plan (+GET /plans+, +GET /plans/{slug}+), prices

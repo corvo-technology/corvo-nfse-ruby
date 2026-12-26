@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.6.0 (2026-12-25)
+
+Updates the SDK to the public API contract 0.6.0 (123 operations, `spec/openapi.json`), which also covers 0.5.0 and the MEI limit of the published 0.4.0, and includes the "Unreleased" notes of the API changelog. Additive: no public method was removed or renamed. Treat enum values and error codes as open strings.
+
+### Added (12 operations)
+
+- **NF-e marketplaces:** `nfe_marketplaces.list`, `save` and `remove`.
+- **Office mode:** `settings.get` and `update`; `certificates.list_office` (plus `iterate_office`), `upload_office`, `replace_office` and `remove_office`; `companies.create_batch`.
+- **MEI yearly limit:** `mei_limit.get` and `set_manual_revenue`.
+- **Types:** `NfeIntermediary` (request), `NfeMarketplace`, `Settings`, `ProxyCertificate`, `ReplacedProxyCertificate`, `CompanyBatchResult`, `CompanyBatchResultItem`, `MeiLimit`, `MeiLimitWarning`, `SigningCertificate`, `InvoiceRequester`, `SavedForeignCustomer`.
+
+### Changed (compatible)
+
+New members of the types come last and default to `nil`, so existing `.new` calls keep working.
+
+- `Types::NfeRequest`: `indPres` and `intermediary`.
+- `Types::Invoice`: `type`, `certificate`, `authorizedBy`, `warnings`. `NfeAccepted` and `NfeValidation`: `warnings`.
+- `Types::Company`: `openingDate`, `certificateId`, `dpsSeries`, `proxyStatus`, `proxyCheckedAt`, `proxyLastError`. `companies.list` and `iterate` accept `proxyStatus:`; `companies.update` takes `certificateId`.
+- `Types::Certificate`: `purpose`; `companyId` can be nil.
+- `Types::SavedCustomer`: `id` and `foreign`; `taxId` is nil for a customer abroad, and `customers.get`, `update` and `remove` accept the `id`. `customers.search` also matches the e-mail.
+- `dps_sequence.set` accepts `series:`; `last_number:` is now optional.
+- `invoices.send_email` accepts `regenerate_link:`.
+- `Types::InvoiceSummary`: `customerName`, `description`, `itemCount`, `scheduledFor`, `portalFlag`, `errorCode`, `errorMessage`. `invoices.list(type: "all")` accepts `origin` `integration`, `schedule` or `import`.
+- `Types::CnpjProfile`: `openingDate`, `cnae`, `secondaryCnaes`, `suggestedServiceCode`.
+- `Types::ServiceTaxProfile`: `pisCofinsCst`, `approximateTaxRates`. `Types::PortalStatus`: `authorities`, `connection`. `Types::QuotaStatus`: `avulsoBalance`. `Types::CreditTransaction`: `metadata`. `Types::FiscalWarning`: `step`. `Types::IntegrationProvider`: `webhookEvents`. `Types::IntegrationOperationDetail`: `remembersCustomer`.
+- Alphanumeric CNPJ is accepted wherever a CNPJ goes (the SDK sends it as given).
+
 ## 0.4.0 (2026-11-28)
 
 Updates the SDK to the public API contract 0.4.0 (111 operations, `spec/openapi.json`): NF-e (model 55) and NFC-e (model 65). Additive: no public method was removed or renamed.

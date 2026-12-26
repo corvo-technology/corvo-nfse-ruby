@@ -3,12 +3,14 @@
 module CorvoNfse
   module Resources
     # Customers saved by earlier invoices: search, iterate, get, update, remove.
-    # +tax_id+ is a CPF or CNPJ (digits).
+    # +tax_id+ is a CPF or CNPJ without punctuation (a CNPJ can have letters);
+    # for a customer abroad, pass its +id+ instead.
     class Customers < Base
       MAPPER = ->(item) { Types::SavedCustomer.from_wire(item) }
 
       # List saved customers, most recently used first. +search+ is part of the
-      # name or the first digits of the CPF/CNPJ. The +nextCursor+ of this list
+      # name or of the e-mail, or the first digits of the CPF/CNPJ (or NIF of a
+      # customer abroad). The +nextCursor+ of this list
       # is the offset of the next page: pass it back untouched.
       def search(search: nil, limit: nil, cursor: nil)
         @t.list_page("/customers", { search: search, limit: limit, cursor: cursor }, mapper: MAPPER)

@@ -8,7 +8,7 @@ RSpec.describe CorvoNfse::Client do
 
   it "exposes every resource namespace" do
     client = build_client
-    %i[billing certificates companies credits health invoices webhooks].each do |name|
+    %i[billing certificates companies credits health invoices webhooks mei_limit nfe_marketplaces settings].each do |name|
       expect(client.public_send(name)).not_to be_nil
     end
     expect(client.webhooks.deliveries).not_to be_nil

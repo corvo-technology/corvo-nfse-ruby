@@ -87,11 +87,13 @@ module CorvoNfse
 
       # Continue the numbering from the last note issued in another system.
       # +last_number+ below the current one answers +DPS_NUMBER_BELOW_CURRENT+.
-      def set(company_id, last_number:)
-        @t.request(
-          "PUT", path(company_id),
-          json: { lastNumber: last_number }, type: Types::DpsSequence
-        )
+      # +series+ ("1" to "99999") changes only before the company reserves its
+      # first DPS number (+ERROR_DPS_SERIES_LOCKED+ after that).
+      def set(company_id, last_number: nil, series: nil)
+        body = {}
+        body[:lastNumber] = last_number unless last_number.nil?
+        body[:series] = series unless series.nil?
+        @t.request("PUT", path(company_id), json: body, type: Types::DpsSequence)
       end
 
       # Ask the national portal which DPS numbers were already used and get
@@ -114,6 +116,29 @@ module CorvoNfse
 
       def path(company_id)
         "/companies/#{Util.enc(company_id)}/dps-sequence"
+      end
+    end
+
+    # Yearly revenue limit of a MEI company.
+    class MeiLimit < Base
+      # +year+ defaults to the current one (America/Sao_Paulo).
+      def get(company_id, year: nil)
+        @t.request("GET", path(company_id), query: { year: year }, type: Types::MeiLimit)
+      end
+
+      # Set what was billed outside Corvo in +year+. It replaces the previous
+      # value; 0 clears it.
+      def set_manual_revenue(company_id, year:, amount:)
+        @t.request(
+          "PUT", "#{path(company_id)}/manual-revenue",
+          json: { year: year, amount: amount }, type: Types::MeiLimit
+        )
+      end
+
+      private
+
+      def path(company_id)
+        "/companies/#{Util.enc(company_id)}/mei-limit"
       end
     end
 
