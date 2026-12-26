@@ -128,5 +128,10 @@ OPERATIONS = {
   "nfeMarketplaces_save" => ["nfe_marketplaces", :save, ["C1"], { name: "Loja Exemplo", cnpj: "11222333000181", storeId: "loja-1" }],
   "nfeMarketplaces_delete" => ["nfe_marketplaces", :remove, ["C1", "M1"], {}],
   "settings_get" => ["settings", :get, [], {}],
-  "settings_update" => ["settings", :update, [], { proxyMode: true, defaultDpsSeries: nil }]
+  "settings_update" => ["settings", :update, [], { proxyMode: true, defaultDpsSeries: nil }],
+  "workspaces_create" => ["workspaces", :create, [], { name: "Cliente Exemplo", externalId: "cli-1", monthlyLimit: 100, idempotency_key: "idem" }],
+  "workspaces_list" => ["workspaces", :list, [], { externalId: "cli-1", cursor: "abc", limit: 5 }],
+  "workspaces_get" => ["workspaces", :get, ["W1"], {}],
+  "workspaces_update" => ["workspaces", :update, ["W1"], { monthlyLimit: nil }],
+  "workspaces_usage" => ["workspaces", :usage, [], {}]
 }.freeze

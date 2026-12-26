@@ -6,7 +6,7 @@ require "json"
 require "openssl"
 
 module CorvoNfse
-  # Thin synchronous HTTP layer over +Net::HTTP+ (keep-alive).
+  # Thin synchronous HTTP layer over +Net::HTTP+ .
   #
   # Every resource routes through here. It never raises for API, network, or
   # timeout failures — those come back as ``[nil, error]``. Two envelope helpers
@@ -17,29 +17,45 @@ module CorvoNfse
     DEFAULT_TIMEOUT = 30
     USER_AGENT = "corvo-nfse-ruby/#{VERSION}"
 
-    attr_reader :base_url
+    WORKSPACE_HEADER = "Corvo-Workspace"
+    # Routes whose contract does not list +Corvo-Workspace+: the API answers 400
+    # to it on +/workspaces*+, and the others are public or health checks.
+    WITHOUT_WORKSPACE = %r{\A/(?:workspaces|plans|health)(?:/|\z)}
 
-    def initialize(api_key:, base_url:, prefix: DEFAULT_PREFIX, timeout: DEFAULT_TIMEOUT)
+    attr_reader :base_url, :workspace_id
+
+    # A blank id is refused instead of dropped: without the header the request
+    # would silently run in the workspace of the key.
+    def self.check_workspace_id(value)
+      return value.to_s.dup.freeze unless value.to_s.strip.empty?
+
+      raise ArgumentError, "Corvo: workspace_id must be a workspace UUID, not blank"
+    end
+
+    def initialize(api_key:, base_url:, prefix: DEFAULT_PREFIX, timeout: DEFAULT_TIMEOUT, workspace_id: nil)
       @api_key = api_key
+      @workspace_id = workspace_id && self.class.check_workspace_id(workspace_id)
       root = base_url.to_s.sub(%r{/+\z}, "")
       cleaned = (prefix || "").to_s.gsub(%r{\A/+|/+\z}, "")
       @base_url = cleaned.empty? ? root : "#{root}/#{cleaned}"
       @timeout = timeout
 
-      root_uri = URI.parse(root)
-      @http = Net::HTTP.new(root_uri.host, root_uri.port)
-      @http.use_ssl = root_uri.scheme == "https"
-      @http.open_timeout = timeout
-      @http.read_timeout = timeout
-      @http.write_timeout = timeout if @http.respond_to?(:write_timeout=)
+      @root_uri = URI.parse(root)
+    end
+
+    # A copy of this transport (same key and settings) bound to +workspace_id+.
+    def with_workspace(workspace_id)
+      bound = self.class.check_workspace_id(workspace_id)
+      dup.tap { |copy| copy.instance_variable_set(:@workspace_id, bound) }
     end
 
     # Returns ``[data, error]``. +type+ is an optional Types:: data class the
     # unwrapped payload is mapped onto.
-    def request(method, path, json: nil, query: nil, idempotency_key: nil, unwrap: "data", type: nil)
+    def request(method, path, json: nil, query: nil, idempotency_key: nil, unwrap: "data", type: nil, workspace_id: nil)
       uri = build_uri(path, query)
       req = request_class(method).new(uri)
       apply_headers(req, idempotency_key)
+      apply_workspace(req, path, workspace_id)
       if json
         req["Content-Type"] = "application/json"
         req.body = JSON.generate(Util.wire(json))
@@ -56,10 +72,11 @@ module CorvoNfse
     # Multipart upload. The SDK passes +fields+ to +set_form+, which sets the
     # ``multipart/form-data`` Content-Type (with boundary) itself — we never set
     # it manually.
-    def request_form(method, path, fields, unwrap: "data", type: nil)
+    def request_form(method, path, fields, unwrap: "data", type: nil, workspace_id: nil)
       uri = build_uri(path, nil)
       req = request_class(method).new(uri)
       apply_headers(req, nil)
+      apply_workspace(req, path, workspace_id)
       boundary = "----CorvoFormBoundary#{rand(0x100000000).to_s(16)}"
       req.body = encode_multipart(fields, boundary)
       req["Content-Type"] = "multipart/form-data; boundary=#{boundary}"
@@ -95,10 +112,11 @@ module CorvoNfse
     end
 
     # Binary download: returns a Types::DownloadedFile.
-    def request_raw(method, path, query: nil)
+    def request_raw(method, path, query: nil, workspace_id: nil)
       uri = build_uri(path, query)
       req = request_class(method).new(uri)
       apply_headers(req, nil)
+      apply_workspace(req, path, workspace_id)
       res, error = perform(req)
       return [nil, error] if error
 
@@ -119,8 +137,8 @@ module CorvoNfse
     end
 
     # One list page as a Types::Paginated (``{ data, pagination }``).
-    def list_page(path, query = nil, mapper: nil)
-      raw, error = request("GET", path, query: query, unwrap: "none")
+    def list_page(path, query = nil, mapper: nil, workspace_id: nil)
+      raw, error = request("GET", path, query: query, unwrap: "none", workspace_id: workspace_id)
       return [nil, error] if error
 
       body = raw.is_a?(Hash) ? raw : {}
@@ -138,10 +156,10 @@ module CorvoNfse
     # The one place in the SDK that raises: a first-page (or any-page) failure
     # raises CorvoApiError instead of returning a tuple, because an
     # Enumerator/block has no result slot for it.
-    def iterate(path, query = nil, mapper: nil)
+    def iterate(path, query = nil, mapper: nil, workspace_id: nil)
       unless block_given?
         return Enumerator.new do |yielder|
-          iterate(path, query, mapper: mapper) { |item| yielder << item }
+          iterate(path, query, mapper: mapper, workspace_id: workspace_id) { |item| yielder << item }
         end
       end
 
@@ -149,7 +167,7 @@ module CorvoNfse
       cursor = base_query[:cursor]
       loop do
         page_query = base_query.merge(cursor: cursor)
-        page, error = list_page(path, page_query, mapper: mapper)
+        page, error = list_page(path, page_query, mapper: mapper, workspace_id: workspace_id)
         raise error if error
 
         page.data.each { |item| yield item }
@@ -235,6 +253,13 @@ module CorvoNfse
       req["Idempotency-Key"] = idempotency_key if idempotency_key
     end
 
+    def apply_workspace(req, path, workspace_id)
+      return if WITHOUT_WORKSPACE.match?(path)
+
+      value = workspace_id.nil? ? @workspace_id : self.class.check_workspace_id(workspace_id)
+      req[WORKSPACE_HEADER] = value if value
+    end
+
     def handle_response(res, unwrap_mode)
       status = res.code.to_i
       return [nil, nil] if status == 204
@@ -273,8 +298,19 @@ module CorvoNfse
       data.nil? ? nil : type.from_wire(data)
     end
 
+    # A new Net::HTTP per request: one instance shared between threads can hand
+    # a caller the answer of another one (for instance, of another workspace).
+    def connection
+      http = Net::HTTP.new(@root_uri.host, @root_uri.port)
+      http.use_ssl = @root_uri.scheme == "https"
+      http.open_timeout = @timeout
+      http.read_timeout = @timeout
+      http.write_timeout = @timeout
+      http
+    end
+
     def perform(req)
-      [@http.request(req), nil]
+      [connection.request(req), nil]
     rescue Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout => e
       [nil, timeout_error(e)]
     rescue SocketError, EOFError, IOError, OpenSSL::SSL::SSLError,

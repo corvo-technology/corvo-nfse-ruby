@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0 (2026-12-25)
+
+Updates the SDK to the public API contract 0.7.0 (128 operations, `spec/openapi.json`): workspaces. Additive: no public method was removed or renamed, and without a workspace the requests are the same as before.
+
+### Added
+
+- `client.workspaces`: `create` (optional `idempotency_key:`), `list`, `iterate`, `get`, `update` (`monthlyLimit: nil` removes the limit) and `usage`.
+- `Corvo-Workspace`: `Client.new(workspace_id:)`, `client.with_workspace(id)` and `workspace_id:` on every method whose operation accepts the header.
+- Types: `Workspace`, `WorkspaceUsageReport`, `WorkspaceUsageRow`, `WebhookEvent` (with `workspaceId`).
+- `Types::WebhookDelivery`: `workspaceId`. `Types::QuotaStatus`: `shared`; `reason` can be `workspace_limit_reached`. `Types::CreditTransaction`: `source` can be `shared`.
+- New error codes, delivered like any API error: `ERROR_WORKSPACE_*` and `ERROR_ACCOUNT_DELETION_PENDING`.
+
+### Fixed
+
+- A client shared between threads could raise, fail or mix up answers, because every request used one `Net::HTTP` object. Each request now has its own.
+
 ## 0.6.0 (2026-12-25)
 
 Updates the SDK to the public API contract 0.6.0 (123 operations, `spec/openapi.json`), which also covers 0.5.0 and the MEI limit of the published 0.4.0, and includes the "Unreleased" notes of the API changelog. Additive: no public method was removed or renamed. Treat enum values and error codes as open strings.

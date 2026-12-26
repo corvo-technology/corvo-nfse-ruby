@@ -50,7 +50,7 @@ RSpec.describe "API contract coverage" do
 
   it "implements all operations of the contract and nothing else" do
     ids = self.class.contract_operations.map { |o| o[:id] }
-    expect(ids.length).to eq(123)
+    expect(ids.length).to eq(128)
     expect(OPERATIONS.keys.sort).to eq(ids.sort)
   end
 
@@ -95,7 +95,46 @@ RSpec.describe "API contract coverage" do
     expect(missing).to eq([])
   end
 
+  def workspace_header?(entry)
+    (entry[:op]["parameters"] || []).map { |p| deref(p) }
+                                    .any? { |p| p["in"] == "header" && p["name"] == "Corvo-Workspace" }
+  end
+
+  it "takes workspace_id: exactly on the operations that list Corvo-Workspace" do
+    wrong = self.class.contract_operations.reject do |entry|
+      resource_path, method_name = OPERATIONS.fetch(entry[:id])
+      resource = resource_path.split(".").reduce(client) { |obj, name| obj.public_send(name) }
+      resource.method(method_name).parameters.include?(%i[key workspace_id]) == workspace_header?(entry)
+    end
+    expect(wrong.map { |e| e[:id] }).to eq([])
+    expect(self.class.contract_operations.count { |e| workspace_header?(e) }).to eq(120)
+  end
+
   contract_operations.each do |entry|
+    it "#{entry[:id]} sends Corvo-Workspace only when the contract lists it" do
+      resource_path, method_name, args, kwargs = OPERATIONS.fetch(entry[:id])
+      sent = []
+      stub_request(:any, /localhost:4000/).to_return do |request|
+        sent << request.headers["Corvo-Workspace"]
+        { status: 200, body: { data: {}, pagination: { limit: 1, hasMore: false, nextCursor: nil } }.to_json, headers: json_headers }
+      end
+      call = lambda do |base, extra = {}|
+        resource = resource_path.split(".").reduce(base) { |obj, name| obj.public_send(name) }
+        resource.public_send(method_name, *args, **kwargs, **extra)
+      end
+
+      call.call(client)
+      call.call(build_client(workspace_id: "ws-default"))
+      call.call(client.with_workspace("ws-bound"))
+      expected = [nil, nil, nil]
+      if workspace_header?(entry)
+        call.call(build_client(workspace_id: "ws-default"), workspace_id: "ws-call")
+        call.call(client, workspace_id: "ws-call")
+        expected = [nil, "ws-default", "ws-bound", "ws-call", "ws-call"]
+      end
+      expect(sent).to eq(expected)
+    end
+
     it "#{entry[:id]} sends #{entry[:verb]} #{entry[:path]} as the contract says" do
       resource_path, method_name, args, kwargs = OPERATIONS.fetch(entry[:id])
       resource = resource_path.split(".").reduce(client) { |obj, name| obj.public_send(name) }
