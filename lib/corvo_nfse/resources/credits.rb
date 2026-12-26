@@ -7,30 +7,30 @@ module CorvoNfse
       PLAN_MAPPER = ->(item) { Types::CreditPlan.from_wire(item) }
       TX_MAPPER = ->(item) { Types::CreditTransaction.from_wire(item) }
 
-      def balance
-        @t.request("GET", "/credits", type: Types::CreditBalance)
+      def balance(workspace_id: nil)
+        @t.request("GET", "/credits", type: Types::CreditBalance, workspace_id: workspace_id)
       end
 
       # Price a one-off purchase of +units+ notes (R$ 0,99 each, at least 3,
       # whole numbers). Buying is done in the dashboard.
-      def preview_purchase(units:)
+      def preview_purchase(units:, workspace_id: nil)
         @t.request(
           "GET", "/credits/purchase/preview",
           query: { units: units },
-          type: Types::PurchasePreview
+          type: Types::PurchasePreview, workspace_id: workspace_id
         )
       end
 
-      def plans(limit: nil, cursor: nil)
-        @t.list_page("/credits/plans", { limit: limit, cursor: cursor }, mapper: PLAN_MAPPER)
+      def plans(limit: nil, cursor: nil, workspace_id: nil)
+        @t.list_page("/credits/plans", { limit: limit, cursor: cursor }, mapper: PLAN_MAPPER, workspace_id: workspace_id)
       end
 
-      def history(limit: nil, cursor: nil)
-        @t.list_page("/credits/history", { limit: limit, cursor: cursor }, mapper: TX_MAPPER)
+      def history(limit: nil, cursor: nil, workspace_id: nil)
+        @t.list_page("/credits/history", { limit: limit, cursor: cursor }, mapper: TX_MAPPER, workspace_id: workspace_id)
       end
 
-      def iterate_history(limit: nil, cursor: nil, &block)
-        @t.iterate("/credits/history", { limit: limit, cursor: cursor }, mapper: TX_MAPPER, &block)
+      def iterate_history(limit: nil, cursor: nil, workspace_id: nil, &block)
+        @t.iterate("/credits/history", { limit: limit, cursor: cursor }, mapper: TX_MAPPER, workspace_id: workspace_id, &block)
       end
     end
   end

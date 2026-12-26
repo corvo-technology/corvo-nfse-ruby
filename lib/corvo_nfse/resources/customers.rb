@@ -12,29 +12,29 @@ module CorvoNfse
       # name or of the e-mail, or the first digits of the CPF/CNPJ (or NIF of a
       # customer abroad). The +nextCursor+ of this list
       # is the offset of the next page: pass it back untouched.
-      def search(search: nil, limit: nil, cursor: nil)
-        @t.list_page("/customers", { search: search, limit: limit, cursor: cursor }, mapper: MAPPER)
+      def search(search: nil, limit: nil, cursor: nil, workspace_id: nil)
+        @t.list_page("/customers", { search: search, limit: limit, cursor: cursor }, mapper: MAPPER, workspace_id: workspace_id)
       end
 
-      def iterate(search: nil, limit: nil, cursor: nil, &block)
-        @t.iterate("/customers", { search: search, limit: limit, cursor: cursor }, mapper: MAPPER, &block)
+      def iterate(search: nil, limit: nil, cursor: nil, workspace_id: nil, &block)
+        @t.iterate("/customers", { search: search, limit: limit, cursor: cursor }, mapper: MAPPER, workspace_id: workspace_id, &block)
       end
 
-      def get(tax_id)
-        @t.request("GET", "/customers/#{Util.enc(tax_id)}", type: Types::SavedCustomer)
+      def get(tax_id, workspace_id: nil)
+        @t.request("GET", "/customers/#{Util.enc(tax_id)}", type: Types::SavedCustomer, workspace_id: workspace_id)
       end
 
       # Correct the +name+, +email+, +address+ (Hash with the IBGE +cityCode+),
       # +indIeDest+ or +stateRegistration+ of a saved customer; nil clears the
       # ones that can be cleared.
-      def update(tax_id, **params)
-        @t.request("PATCH", "/customers/#{Util.enc(tax_id)}", json: params, type: Types::SavedCustomer)
+      def update(tax_id, workspace_id: nil, **params)
+        @t.request("PATCH", "/customers/#{Util.enc(tax_id)}", json: params, type: Types::SavedCustomer, workspace_id: workspace_id)
       end
 
       # Forget a saved customer; issued invoices are not changed. Returns the
       # raw +{"deleted" => true}+ hash... or nil when the API answers no body.
-      def remove(tax_id)
-        @t.request("DELETE", "/customers/#{Util.enc(tax_id)}")
+      def remove(tax_id, workspace_id: nil)
+        @t.request("DELETE", "/customers/#{Util.enc(tax_id)}", workspace_id: workspace_id)
       end
     end
 
@@ -42,8 +42,8 @@ module CorvoNfse
     class Cnpj < Base
       # Registration data of a CNPJ (digits or formatted). Errors such as
       # +CNPJ_INVALID+ and +CNPJ_LOOKUP_UNAVAILABLE+ come back as the error.
-      def lookup(cnpj)
-        @t.request("GET", "/cnpj/#{Util.enc(cnpj)}", type: Types::CnpjProfile)
+      def lookup(cnpj, workspace_id: nil)
+        @t.request("GET", "/cnpj/#{Util.enc(cnpj)}", type: Types::CnpjProfile, workspace_id: workspace_id)
       end
     end
 
@@ -54,9 +54,9 @@ module CorvoNfse
       # All favorites of the company (a plain list, not paginated). Returns an
       # Array. +kind+ is "service" (default) or "product" (the items of an NF-e
       # and NFC-e).
-      def list(company_id, kind: nil)
+      def list(company_id, kind: nil, workspace_id: nil)
         data, error = @t.request(
-          "GET", "/companies/#{Util.enc(company_id)}/service-favorites", query: { kind: kind }
+          "GET", "/companies/#{Util.enc(company_id)}/service-favorites", query: { kind: kind }, workspace_id: workspace_id
         )
         return [nil, error] if error
 
@@ -67,18 +67,18 @@ module CorvoNfse
       # serviceCode, municipalityCode, amountCents; for a product also ncm,
       # unitPrice, code, gtin, cest, cfop, unit, csosn and origin. Saving the
       # same description again updates the favorite.
-      def create(company_id, **params)
+      def create(company_id, workspace_id: nil, **params)
         @t.request(
           "POST", "/companies/#{Util.enc(company_id)}/service-favorites",
-          json: params, type: Types::ServiceFavorite
+          json: params, type: Types::ServiceFavorite, workspace_id: workspace_id
         )
       end
 
       # Returns the raw +{"deleted" => true}+ hash.
-      def remove(company_id, favorite_id)
+      def remove(company_id, favorite_id, workspace_id: nil)
         @t.request(
           "DELETE",
-          "/companies/#{Util.enc(company_id)}/service-favorites/#{Util.enc(favorite_id)}"
+          "/companies/#{Util.enc(company_id)}/service-favorites/#{Util.enc(favorite_id)}", workspace_id: workspace_id
         )
       end
     end

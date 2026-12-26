@@ -8,7 +8,7 @@ Ruby SDK for the [Corvo](https://corvo.tech) NFS-e API. Register companies, calc
 - **Webhook signature check** in constant time.
 - **No runtime dependencies**: it uses `net/http`, `uri`, `json` and `openssl` from the standard library. Library only, no CLI.
 
-Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 3.0, version 0.6.0, 123 operations) is at <https://corvo.tech/openapi.json>; this SDK covers all of it.
+Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 3.0, version 0.7.0, 128 operations) is at <https://corvo.tech/openapi.json>; this SDK covers all of it.
 
 ## Installation
 
@@ -40,7 +40,7 @@ else
 end
 ```
 
-`Client.new` is the only call that raises (`ArgumentError`): it fails fast when no API key is configured or the base URL is invalid. `iterate` also raises, see below.
+`Client.new` raises `ArgumentError` when no API key is configured or the base URL is invalid, and so does a blank `workspace_id` (there, in `with_workspace` or in a call). `iterate` also raises, see below.
 
 ### Register a company
 
@@ -310,6 +310,37 @@ abroad = page.data.find(&:foreign)
 client.customers.get(abroad.id) if abroad
 ```
 
+### Workspaces (one for each client of your system)
+
+A workspace keeps one client's companies and notes apart while using your plan. It needs a `full_access` key and an active paid plan, with a test key too. No new API key is created: you keep using yours and name the workspace.
+
+```ruby
+# 1. Create it and store the id next to your client. The same externalId answers the same workspace.
+workspace, error = client.workspaces.create(name: "Cliente Exemplo", externalId: "cliente-42", monthlyLimit: 100)
+abort error.message if error
+workspace_id = workspace.id
+
+# 2. Work inside it (the company that issues belongs to the workspace).
+scoped = client.with_workspace(workspace_id)
+company, = scoped.companies.create(
+  legalName: "Empresa Exemplo Ltda", taxId: "11222333000181", taxRegime: "MEI", municipalityCode: "3550308"
+)
+# upload its certificate with scoped.certificates.upload, then issue:
+invoice, error = client.invoices.create(
+  { companyId: company.id, amount: 150, competenceDate: "2026-12-26", service: { code: "010101", description: "Consultoria" } },
+  workspace_id: workspace_id, idempotency_key: "pedido-1042"
+)
+
+# 3. Read the usage of the billing period.
+report, = client.workspaces.usage
+report.workspaces.each { |row| puts "#{row.name}: #{row.used}" }
+
+# Change or remove the monthly limit: an absent field is unchanged, nil removes it.
+client.workspaces.update(workspace_id, monthlyLimit: nil)
+```
+
+Choose the workspace with `Client.new(workspace_id:)` (every call), `client.with_workspace(id)` (a bound copy with the same key and settings) or `workspace_id:` on one call, which wins over the client's. It is sent as `Corvo-Workspace`, and never on `workspaces.*`, `plans.*` or `health.*`. Anything that belongs to another workspace answers 404. Webhook events carry `workspaceId` (`CorvoNfse::Types::WebhookEvent.from_wire(JSON.parse(raw_body))`), and the webhooks of the workspace that pays also receive the events of the others. The API allows 300 requests per minute per key and workspace, up to 1200 per key.
+
 ### Walk every page
 
 ```ruby
@@ -350,6 +381,7 @@ end
 
 | Namespace | Methods |
 | --- | --- |
+| `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `usage` |
 | `client.companies` | `create`, `create_batch`, `get`, `update`, `remove`, `list`, `iterate`, `nfe_settings`, `update_nfe_settings` |
 | `client.certificates` | `upload`, `list`, `remove`, `list_office`, `iterate_office`, `upload_office`, `replace_office`, `remove_office` |
 | `client.settings` | `get`, `update` (office mode) |
@@ -392,11 +424,14 @@ CorvoNfse::Client.new(
   base_url: "https://api.corvo.tech", # falls back to ENV["CORVO_BASE_URL"], then the default
   prefix: "v1",
   timeout: 30,                        # open/read/write timeout, seconds
-  allow_insecure_http: false          # http:// only for loopback and private hosts
+  allow_insecure_http: false,         # http:// only for loopback and private hosts
+  workspace_id: nil                   # send Corvo-Workspace on every call that accepts it
 )
 ```
 
 Auth is the `X-API-Key` header. Keys are `corvo_test_...` or `corvo_live_...` and belong to one account and environment; the key decides the environment.
+
+A client can be shared between threads: each request opens its own connection.
 
 ## Development
 

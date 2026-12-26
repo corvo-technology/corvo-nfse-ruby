@@ -43,11 +43,11 @@ module CorvoNfse
       # +competenceDate+ is the date of the first run, from tomorrow on. RECURRING
       # needs +options.recurrence+ ({ frequency: "WEEKLY"|"BIWEEKLY"|"MONTHLY",
       # endsOn: }). Follow the runs with +schedules.runs+.
-      def create(params, idempotency_key: nil)
+      def create(params, idempotency_key: nil, workspace_id: nil)
         data, error = @t.request(
           "POST", "/invoices",
           json: params,
-          idempotency_key: idempotency_key
+          idempotency_key: idempotency_key, workspace_id: workspace_id
         )
         return [nil, error] if error
         return [nil, nil] if data.nil?
@@ -63,11 +63,11 @@ module CorvoNfse
       # saved together, invalid ones come back "rejected" and are not saved.
       # Match each result's +index+ to the item you sent, fix only the
       # rejected ones and send them again.
-      def create_batch(invoices)
+      def create_batch(invoices, workspace_id: nil)
         @t.request(
           "POST", "/invoices/batches",
           json: { invoices: invoices },
-          type: Types::InvoiceBatchSummary
+          type: Types::InvoiceBatchSummary, workspace_id: workspace_id
         )
       end
 
@@ -76,8 +76,9 @@ module CorvoNfse
       # +items+ (Types::ProductCalculateRequest). A fiscal gap is not an error: the result has
       # +"status" => "blocked"+ with +"blocking"+ and +"pendingFields"+. Money
       # values are decimal strings. Returns the parsed JSON (a Hash).
-      def calculate(params)
-        @t.request("POST", "/invoices/calculate", json: params)
+      def calculate(params = OMITTED, workspace_id: nil, **fields)
+        params = body_hash(params, fields)
+        @t.request("POST", "/invoices/calculate", json: params, workspace_id: workspace_id)
       end
 
       # Dry-run of +create+ for an NF-e or NFC-e (same body, with +type+): runs
@@ -85,18 +86,18 @@ module CorvoNfse
       # charges nothing. The result is a Types::NfeValidation; +include_xml+
       # adds the preview XML. A problem answers 422 as the error, with the
       # fields in +error.details+.
-      def validate(params, include_xml: nil)
+      def validate(params, include_xml: nil, workspace_id: nil)
         @t.request(
           "POST", "/invoices/validate",
           json: params,
           query: { includeXml: include_xml },
-          type: Types::NfeValidation
+          type: Types::NfeValidation, workspace_id: workspace_id
         )
       end
 
       # An NFS-e (Types::Invoice) or an NF-e / NFC-e (Types::Nfe).
-      def get(id)
-        data, error = @t.request("GET", "/invoices/#{Util.enc(id)}")
+      def get(id, workspace_id: nil)
+        data, error = @t.request("GET", "/invoices/#{Util.enc(id)}", workspace_id: workspace_id)
         return [nil, error] if error
 
         [ANY_MAPPER.call(data), nil]
@@ -105,8 +106,8 @@ module CorvoNfse
       # Look up a note by your own +externalId+, for any type. The match is
       # exact. 404 when there is none; 409 +EXTERNAL_ID_AMBIGUOUS+ when more than
       # one note has it (use +list(externalId:)+ to see them).
-      def get_by_external_id(external_id)
-        data, error = @t.request("GET", "/invoices/external/#{Util.enc(external_id)}")
+      def get_by_external_id(external_id, workspace_id: nil)
+        data, error = @t.request("GET", "/invoices/external/#{Util.enc(external_id)}", workspace_id: workspace_id)
         return [nil, error] if error
 
         [ANY_MAPPER.call(data), nil]
@@ -119,29 +120,29 @@ module CorvoNfse
       # is dashboard, api, integration, schedule or import (with +type: "all"+
       # only the last three).
       def list(companyId: nil, status: nil, from: nil, to: nil, externalId: nil,
-               customerTaxId: nil, type: nil, origin: nil, limit: nil, cursor: nil)
+               customerTaxId: nil, type: nil, origin: nil, limit: nil, cursor: nil, workspace_id: nil)
         query = {
           companyId: companyId, status: status, from: from, to: to,
           externalId: externalId, customerTaxId: customerTaxId, type: type,
           origin: origin, limit: limit, cursor: cursor
         }
-        @t.list_page("/invoices", query, mapper: list_mapper(type))
+        @t.list_page("/invoices", query, mapper: list_mapper(type), workspace_id: workspace_id)
       end
 
       def iterate(companyId: nil, status: nil, from: nil, to: nil, externalId: nil,
-                  customerTaxId: nil, type: nil, origin: nil, limit: nil, cursor: nil, &block)
+                  customerTaxId: nil, type: nil, origin: nil, limit: nil, cursor: nil, workspace_id: nil, &block)
         query = {
           companyId: companyId, status: status, from: from, to: to,
           externalId: externalId, customerTaxId: customerTaxId, type: type,
           origin: origin, limit: limit, cursor: cursor
         }
-        @t.iterate("/invoices", query, mapper: list_mapper(type), &block)
+        @t.iterate("/invoices", query, mapper: list_mapper(type), workspace_id: workspace_id, &block)
       end
 
       # Counters and recent invoices of the tenant and environment. +period+
       # is "7d" (default) or "30d".
-      def overview(period: nil)
-        data, error = @t.request("GET", "/invoices/overview", query: { period: period })
+      def overview(period: nil, workspace_id: nil)
+        data, error = @t.request("GET", "/invoices/overview", query: { period: period }, workspace_id: workspace_id)
         return [nil, error] if error
 
         [map_overview(data), nil]
@@ -150,50 +151,50 @@ module CorvoNfse
       # Replace an authorized invoice with a corrected one. Only +description+
       # (why, required), +service.description+, +purchaseOrder+ and +notes+ can
       # change. The result is the new invoice (202, queued).
-      def substitute(id, params, idempotency_key: nil)
+      def substitute(id, params, idempotency_key: nil, workspace_id: nil)
         @t.request(
           "POST", "/invoices/#{Util.enc(id)}/substitute",
           json: params,
           idempotency_key: idempotency_key,
-          type: Types::Invoice
+          type: Types::Invoice, workspace_id: workspace_id
         )
       end
 
       # Resolve invoices in +manual_review+ (up to 100): +action+ is "retry" or
       # "discard". The result has one +results+ entry (id, outcome) per invoice.
-      def review(invoice_ids:, action:)
+      def review(invoice_ids:, action:, workspace_id: nil)
         @t.request(
           "POST", "/invoices/review",
           json: { invoiceIds: invoice_ids, action: action },
-          type: Types::InvoiceReviewResult
+          type: Types::InvoiceReviewResult, workspace_id: workspace_id
         )
       end
 
       # For an NFS-e: Types::InvoiceEvent items with pagination. For an NF-e or
       # NFC-e: Types::NfeTimelineEntry items (status changes and correction
       # letters), all in one page without pagination.
-      def events(id, limit: nil, cursor: nil)
+      def events(id, limit: nil, cursor: nil, workspace_id: nil)
         @t.list_page(
           "/invoices/#{Util.enc(id)}/events",
           { limit: limit, cursor: cursor },
-          mapper: EVENT_MAPPER
+          mapper: EVENT_MAPPER, workspace_id: workspace_id
         )
       end
 
       # +layout+ is only for an NFC-e: "80mm" (default, thermal printer) or "a4".
-      def pdf(id, layout: nil)
-        @t.request_raw("GET", "/invoices/#{Util.enc(id)}/pdf", query: { layout: layout })
+      def pdf(id, layout: nil, workspace_id: nil)
+        @t.request_raw("GET", "/invoices/#{Util.enc(id)}/pdf", query: { layout: layout }, workspace_id: workspace_id)
       end
 
-      def xml(id)
-        @t.request_raw("GET", "/invoices/#{Util.enc(id)}/xml")
+      def xml(id, workspace_id: nil)
+        @t.request_raw("GET", "/invoices/#{Util.enc(id)}/xml", workspace_id: workspace_id)
       end
 
-      def download_url(id, format = "pdf")
+      def download_url(id, format = "pdf", workspace_id: nil)
         @t.request(
           "POST", "/invoices/#{Util.enc(id)}/download-url",
           json: { format: format },
-          type: Types::InvoiceDownloadUrl
+          type: Types::InvoiceDownloadUrl, workspace_id: workspace_id
         )
       end
 
@@ -211,12 +212,12 @@ module CorvoNfse
       # instead of +reason+; the note moves to "cancelling" and the SEFAZ answer
       # comes by webhook. A NFC-e should be cancelled within 30 minutes of the
       # authorization. The result is a Types::Invoice or a Types::Nfe.
-      def cancel(id, reason: nil, description: nil, justification: nil)
+      def cancel(id, reason: nil, description: nil, justification: nil, workspace_id: nil)
         body = {}
         body[:reason] = reason unless reason.nil?
         body[:description] = description unless description.nil?
         body[:justification] = justification unless justification.nil?
-        data, error = @t.request("POST", "/invoices/#{Util.enc(id)}/cancel", json: body)
+        data, error = @t.request("POST", "/invoices/#{Util.enc(id)}/cancel", json: body, workspace_id: workspace_id)
         return [nil, error] if error
 
         [ANY_MAPPER.call(data), nil]
@@ -225,8 +226,9 @@ module CorvoNfse
       # Fix an NF-e or NFC-e in "rejected" and send it again (same body as
       # +create+ without +type+: the note keeps its own). It keeps the number and draws a new key. The
       # result is a Types::NfeAccepted (202, or 200 with +replayed+).
-      def resubmit(id, params)
-        @t.request("PUT", "/invoices/#{Util.enc(id)}", json: params, type: Types::NfeAccepted)
+      def resubmit(id, params = OMITTED, workspace_id: nil, **fields)
+        params = body_hash(params, fields)
+        @t.request("PUT", "/invoices/#{Util.enc(id)}", json: params, type: Types::NfeAccepted, workspace_id: workspace_id)
       end
 
       # Send a correction letter (CC-e) for an NF-e in "authorized": +correction+
@@ -234,32 +236,32 @@ module CorvoNfse
       # dates. Up to 20 letters per note. The result is a Types::NfeEvent in
       # "pending"; the answer comes by webhook (+nfe.document.corrected+). An
       # NFC-e has no correction letter (422 +INVOICE_OPERATION_NOT_SUPPORTED+).
-      def correct(id, correction)
+      def correct(id, correction, workspace_id: nil)
         @t.request(
           "POST", "/invoices/#{Util.enc(id)}/corrections",
           json: { correction: correction },
-          type: Types::NfeEvent
+          type: Types::NfeEvent, workspace_id: workspace_id
         )
       end
 
       # Give up an NF-e or NFC-e in "rejected" (final). Its number becomes a gap
       # that an inutilization closes.
-      def discard(id)
-        @t.request("POST", "/invoices/#{Util.enc(id)}/discard", type: Types::Nfe)
+      def discard(id, workspace_id: nil)
+        @t.request("POST", "/invoices/#{Util.enc(id)}/discard", type: Types::Nfe, workspace_id: workspace_id)
       end
 
       # Ask the SEFAZ about a note in "reconciliation_required" or
       # "manual_review" and adopt the answer.
-      def sync(id)
-        @t.request("POST", "/invoices/#{Util.enc(id)}/sync", type: Types::Nfe)
+      def sync(id, workspace_id: nil)
+        @t.request("POST", "/invoices/#{Util.enc(id)}/sync", type: Types::Nfe, workspace_id: workspace_id)
       end
 
       # Requests to void number ranges. +type+ ("nfe" or "nfce") is required.
-      def list_inutilizations(type:, companyId: nil, status: nil, limit: nil, cursor: nil)
+      def list_inutilizations(type:, companyId: nil, status: nil, limit: nil, cursor: nil, workspace_id: nil)
         @t.list_page(
           "/invoices/inutilizations",
           { type: type, companyId: companyId, status: status, limit: limit, cursor: cursor },
-          mapper: INUTILIZATION_MAPPER
+          mapper: INUTILIZATION_MAPPER, workspace_id: workspace_id
         )
       end
 
@@ -268,20 +270,20 @@ module CorvoNfse
       # +series+, +start+, +end+ and +justification+, 15 to 255 characters). It
       # cannot be undone. The result is a Types::NfeInutilization ("pending";
       # the answer comes by webhook).
-      def create_inutilization(params, idempotency_key: nil)
+      def create_inutilization(params, idempotency_key: nil, workspace_id: nil)
         @t.request(
           "POST", "/invoices/inutilizations",
           json: params,
           idempotency_key: idempotency_key,
-          type: Types::NfeInutilization
+          type: Types::NfeInutilization, workspace_id: workspace_id
         )
       end
 
       # Gaps in the numbering waiting for an inutilization. +type+ is "nfe" or
       # "nfce". Returns an Array of Types::NfeNumberGap.
-      def number_gaps(type:, companyId: nil)
+      def number_gaps(type:, companyId: nil, workspace_id: nil)
         data, error = @t.request(
-          "GET", "/invoices/number-gaps", query: { type: type, companyId: companyId }
+          "GET", "/invoices/number-gaps", query: { type: type, companyId: companyId }, workspace_id: workspace_id
         )
         return [nil, error] if error
 
@@ -290,7 +292,7 @@ module CorvoNfse
 
       # Send the invoice e-mail to the customer, or to +email+ instead.
       # +regenerate_link+ revokes the links of earlier e-mails.
-      def send_email(id, email: nil, idempotency_key: nil, regenerate_link: nil)
+      def send_email(id, email: nil, idempotency_key: nil, regenerate_link: nil, workspace_id: nil)
         body = {}
         body[:email] = email unless email.nil?
         body[:regenerateLink] = regenerate_link unless regenerate_link.nil?
@@ -298,7 +300,7 @@ module CorvoNfse
           "POST", "/invoices/#{Util.enc(id)}/email",
           json: body.empty? ? nil : body,
           idempotency_key: idempotency_key,
-          type: Types::InvoiceEmailResult
+          type: Types::InvoiceEmailResult, workspace_id: workspace_id
         )
       end
 

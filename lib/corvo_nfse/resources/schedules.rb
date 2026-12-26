@@ -12,52 +12,52 @@ module CorvoNfse
 
       # +status+: active, paused, completed or cancelled.
       # +type+ filters by what each run issues: "nfse" or "nfe".
-      def list(status: nil, companyId: nil, type: nil, limit: nil, cursor: nil)
-        @t.list_page("/schedules", query(status, companyId, limit, cursor, type), mapper: MAPPER)
+      def list(status: nil, companyId: nil, type: nil, limit: nil, cursor: nil, workspace_id: nil)
+        @t.list_page("/schedules", query(status, companyId, limit, cursor, type), mapper: MAPPER, workspace_id: workspace_id)
       end
 
-      def iterate(status: nil, companyId: nil, type: nil, limit: nil, cursor: nil, &block)
-        @t.iterate("/schedules", query(status, companyId, limit, cursor, type), mapper: MAPPER, &block)
+      def iterate(status: nil, companyId: nil, type: nil, limit: nil, cursor: nil, workspace_id: nil, &block)
+        @t.iterate("/schedules", query(status, companyId, limit, cursor, type), mapper: MAPPER, workspace_id: workspace_id, &block)
       end
 
-      def get(id)
-        @t.request("GET", "/schedules/#{Util.enc(id)}", type: Types::Schedule)
+      def get(id, workspace_id: nil)
+        @t.request("GET", "/schedules/#{Util.enc(id)}", type: Types::Schedule, workspace_id: workspace_id)
       end
 
       # Change a schedule; applies to the next runs only. +params+: anchorOn,
       # endsOn, frequency, invoice (fields merged over the stored invoice body).
-      def update(id, **params)
-        @t.request("PATCH", "/schedules/#{Util.enc(id)}", json: params, type: Types::Schedule)
+      def update(id, workspace_id: nil, **params)
+        @t.request("PATCH", "/schedules/#{Util.enc(id)}", json: params, type: Types::Schedule, workspace_id: workspace_id)
       end
 
-      def pause(id)
-        @t.request("POST", "/schedules/#{Util.enc(id)}/pause", type: Types::Schedule)
+      def pause(id, workspace_id: nil)
+        @t.request("POST", "/schedules/#{Util.enc(id)}/pause", type: Types::Schedule, workspace_id: workspace_id)
       end
 
       # Resume a paused schedule at its next occurrence.
-      def resume(id)
-        @t.request("POST", "/schedules/#{Util.enc(id)}/resume", type: Types::Schedule)
+      def resume(id, workspace_id: nil)
+        @t.request("POST", "/schedules/#{Util.enc(id)}/resume", type: Types::Schedule, workspace_id: workspace_id)
       end
 
       # Cancel a schedule (final).
-      def cancel(id)
-        @t.request("POST", "/schedules/#{Util.enc(id)}/cancel", type: Types::Schedule)
+      def cancel(id, workspace_id: nil)
+        @t.request("POST", "/schedules/#{Util.enc(id)}/cancel", type: Types::Schedule, workspace_id: workspace_id)
       end
 
       # Log of every attempt to run the schedule, newest first.
-      def runs(id, type: nil, limit: nil, cursor: nil)
+      def runs(id, type: nil, limit: nil, cursor: nil, workspace_id: nil)
         @t.list_page(
           "/schedules/#{Util.enc(id)}/runs",
           { type: type, limit: limit, cursor: cursor },
-          mapper: RUN_MAPPER
+          mapper: RUN_MAPPER, workspace_id: workspace_id
         )
       end
 
-      def iterate_runs(id, type: nil, limit: nil, cursor: nil, &block)
+      def iterate_runs(id, type: nil, limit: nil, cursor: nil, workspace_id: nil, &block)
         @t.iterate(
           "/schedules/#{Util.enc(id)}/runs",
           { type: type, limit: limit, cursor: cursor },
-          mapper: RUN_MAPPER, &block
+          mapper: RUN_MAPPER, workspace_id: workspace_id, &block
         )
       end
 

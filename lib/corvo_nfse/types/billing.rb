@@ -7,12 +7,14 @@ module CorvoNfse
     # hashes under those members (pass-through, never re-cased).
     BillingPlanResponse = define_data(:plan, :subscription, :usage)
 
-    # ``GET /billing/usage`` payload (camelCase wire keys).
+    # ``GET /billing/usage`` payload (camelCase wire keys). +shared+ is present
+    # when the workspace spends the notes of another one (the figures are then
+    # its own); +reason+ can be "workspace_limit_reached".
     QuotaStatus = define_data(
       :canEmit, :creditsRemaining, :creditsUsed, :creditsReserved,
       :monthlyAllowance, :dailyUsage, :dailyLimit, :activeCompanies,
       :maxActiveCompanies, :periodStart, :periodEnd, :reason,
-      added: %i[avulsoBalance]
+      added: %i[avulsoBalance shared]
     )
   end
 end
