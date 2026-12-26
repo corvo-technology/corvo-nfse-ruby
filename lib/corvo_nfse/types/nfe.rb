@@ -43,13 +43,19 @@ module CorvoNfse
     # One payment: +tPag+ is the means ("01" cash, "03" credit, "17" Pix...).
     NfePayment = define_request(:tPag, :amount, :card)
 
+    # The marketplace of a sale: +cnpj+ of the platform and +id+, the seller id
+    # there (+idCadIntTran+).
+    NfeIntermediary = define_request(:cnpj, :id)
+
     # Body of +invoices.create+, +validate+ and +resubmit+ for an NF-e.
     # +options+ ({ type: "SCHEDULE"|"RECURRING", recurrence: {...} }) and
-    # +competenceDate+ only schedule the note.
+    # +competenceDate+ only schedule the note. +indPres+: 1 in person, 2
+    # internet, 3 phone, 4 delivery, 5 in person outside the store, 9 other; the
+    # API defaults to 2 with an +intermediary+ (NfeIntermediary), else 1.
     NfeRequest = define_request(
       :companyId, :recipient, :items, :payments, :natOp, :finNfe, :tpImp,
       :change, :additionalInfo, :externalId, :sendEmail, :competenceDate,
-      :options,
+      :options, :indPres, :intermediary,
       wire_type: "nfe"
     )
 
@@ -77,7 +83,7 @@ module CorvoNfse
     NfeError = define_data(:type, :code, :message, :hint)
 
     # A warning of the fiscal engine, as +{ code, message }+.
-    FiscalWarning = define_data(:code, :message)
+    FiscalWarning = define_data(:code, :message, added: %i[step])
 
     # Cancellation or correction letter (CC-e) of an NF-e. +type+:
     # cancellation or correction; +status+: pending, pending_check,
@@ -120,7 +126,9 @@ module CorvoNfse
     # Answer of an NF-e / NFC-e accepted for issuing (+invoices.create+,
     # +resubmit+). +replayed+ is true when the same Idempotency-Key and body
     # were sent before.
-    NfeAccepted = define_data(:type, :id, :status, :replayed)
+    NfeAccepted = define_data(:type, :id, :status, :replayed, added: %i[warnings]) do
+      nested warnings: MeiLimitWarning
+    end
 
     # Answer of an NFC-e issued in off-line contingency (HTTP 201): the note is
     # already numbered and signed, with the QR Code and the file links.
@@ -132,7 +140,8 @@ module CorvoNfse
     # type (+type+ is nfse, nfe or nfce).
     InvoiceSummary = define_data(
       :id, :type, :companyId, :environment, :status, :number, :accessKey,
-      :amount, :externalId, :issuedAt, :createdAt
+      :amount, :externalId, :issuedAt, :createdAt,
+      added: %i[customerName description itemCount scheduledFor portalFlag errorCode errorMessage]
     )
 
     # A short line of an NF-e/NFC-e in +invoices.overview+ recent invoices.
@@ -142,7 +151,9 @@ module CorvoNfse
     )
 
     # Result of +invoices.validate+ (dry-run). +xml+ only with +include_xml+.
-    NfeValidation = define_data(:valid, :accessKeyPreview, :xml)
+    NfeValidation = define_data(:valid, :accessKeyPreview, :xml, added: %i[warnings]) do
+      nested warnings: MeiLimitWarning
+    end
 
     # Request to void a range of numbers. +status+: pending, homologada or
     # rejected.
@@ -190,7 +201,8 @@ module CorvoNfse
       :id, :connectionId, :provider, :environment, :operationKey,
       :commercialState, :fiscalStatus, :blockReason, :amountCents, :currency,
       :customer, :paidAt, :invoiceId, :createdAt, :updatedAt, :service,
-      :lastError, :sendEmail
+      :lastError, :sendEmail,
+      added: %i[remembersCustomer]
     )
   end
 end

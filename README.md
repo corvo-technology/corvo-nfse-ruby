@@ -8,7 +8,7 @@ Ruby SDK for the [Corvo](https://corvo.tech) NFS-e API. Register companies, calc
 - **Webhook signature check** in constant time.
 - **No runtime dependencies**: it uses `net/http`, `uri`, `json` and `openssl` from the standard library. Library only, no CLI.
 
-Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 3.0, version 0.4.0, 111 operations) is at <https://corvo.tech/openapi.json>; this SDK covers all of it.
+Full API reference: <https://corvo.tech/en/docs>. The machine-readable contract (OpenAPI 3.0, version 0.6.0, 123 operations) is at <https://corvo.tech/openapi.json>; this SDK covers all of it.
 
 ## Installation
 
@@ -254,6 +254,62 @@ An NFC-e is the same flow with `T::NfceRequest` (`recipient` is optional, there 
 
 Fix a rejected note with `resubmit(id, body)` (same number) or give it up with `discard(id)`; ask the SEFAZ again with `sync(id)`. Close skipped numbers with `number_gaps(type: "nfe")` and `create_inutilization(T::InutilizationRequest.new(...), idempotency_key: "...")`. Save products with `service_favorites.create(company_id, kind: "product", ...)` and list them with `list(company_id, kind: "product")`.
 
+### Sell through a marketplace (NF-e intermediary)
+
+Save the platforms the company sells on, then send `intermediary` (and, if you want, `indPres`) in the NF-e. With an `intermediary` and no `indPres`, the API uses 2 (internet).
+
+```ruby
+market, error = client.nfe_marketplaces.save("c_1", name: "Loja Exemplo", cnpj: "11222333000181", storeId: "loja-exemplo")
+markets, = client.nfe_marketplaces.list("c_1")
+
+# nfe is the NfeRequest of the section above; Data#with copies it with the new fields.
+sale = nfe.with(indPres: 2, intermediary: CorvoNfse::Types::NfeIntermediary.new(cnpj: market.cnpj, id: market.storeId))
+client.invoices.create(sale, idempotency_key: "order-1043")
+
+client.nfe_marketplaces.remove("c_1", market.id)
+```
+
+### Office mode (one certificate for many companies)
+
+For an accountant's office: each company grants a power of attorney and issues with the office certificate. It is off by default.
+
+```ruby
+client.settings.update(proxyMode: true) # needs the installation to offer it
+
+office, error = client.certificates.upload_office(File.binread("escritorio.pfx"), "senha-do-certificado")
+
+batch, error = client.companies.create_batch(
+  [{ cnpj: "11222333000181" }, { cnpj: "12ABC34501DE35", regime: "Simples Nacional", aliquota: "6.00" }],
+  certificate_id: office.id
+)
+batch.results.each { |row| puts "#{row.cnpj} #{row.status} #{row.code}" }
+
+problems, = client.companies.list(proxyStatus: "problem") # power of attorney refused
+client.certificates.replace_office(office.id, File.binread("escritorio-novo.pfx"), "nova-senha")
+```
+
+`certificates.list_office` lists them, `certificates.remove_office(id)` removes one no company uses, and `companies.update(id, certificateId: nil)` detaches a company from it.
+
+### MEI yearly limit
+
+```ruby
+limit, error = client.mei_limit.get("c_1", year: 2026)
+puts "#{limit.percentUsed}% (#{limit.status})" if limit.applicable
+client.mei_limit.set_manual_revenue("c_1", year: 2026, amount: 1500) # billed outside Corvo
+```
+
+A note that would pass the limit is issued anyway and carries `warnings`.
+
+### Customer abroad
+
+To export a service, send `customer.foreign` and `service.foreignTrade` in `invoices.create` (same field names as the API). The customer is then saved with a nil `taxId`: use its `id` in `customers.get`, `update` and `remove`.
+
+```ruby
+page, = client.customers.search(search: "acme")
+abroad = page.data.find(&:foreign)
+client.customers.get(abroad.id) if abroad
+```
+
 ### Walk every page
 
 ```ruby
@@ -294,8 +350,11 @@ end
 
 | Namespace | Methods |
 | --- | --- |
-| `client.companies` | `create`, `get`, `update`, `remove`, `list`, `iterate`, `nfe_settings`, `update_nfe_settings` |
-| `client.certificates` | `upload`, `list`, `remove` |
+| `client.companies` | `create`, `create_batch`, `get`, `update`, `remove`, `list`, `iterate`, `nfe_settings`, `update_nfe_settings` |
+| `client.certificates` | `upload`, `list`, `remove`, `list_office`, `iterate_office`, `upload_office`, `replace_office`, `remove_office` |
+| `client.settings` | `get`, `update` (office mode) |
+| `client.mei_limit` | `get`, `set_manual_revenue` |
+| `client.nfe_marketplaces` | `list`, `save`, `remove` |
 | `client.invoices` | `create` (invoice or schedule), `create_batch`, `calculate`, `get`, `list`, `iterate`, `events`, `pdf`, `xml`, `download_url`, `send_email`, `cancel`, `substitute`, `overview`, `review`, `validate`, `get_by_external_id`, `resubmit`, `correct`, `discard`, `sync`, `list_inutilizations`, `create_inutilization`, `number_gaps` |
 | `client.schedules` | `list`, `iterate`, `get`, `update`, `pause`, `resume`, `cancel`, `runs`, `iterate_runs` |
 | `client.imports` | `start`, `list`, `get`, `emit`, `rows`, `iterate_rows`, `update_row`, `discard`, `download_template`, `download_errors` |

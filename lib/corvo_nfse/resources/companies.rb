@@ -2,24 +2,36 @@
 
 module CorvoNfse
   module Resources
-    # Companies — create, get, update, remove, list, iterate.
+    # Companies — create, create_batch, get, update, remove, list, iterate and
+    # the NF-e settings.
     class Companies < Base
       def create(**params)
         @t.request("POST", "/companies", json: params, type: Types::Company)
       end
 
-      def list(limit: nil, cursor: nil)
+      # Office mode: register 1 to 100 companies from their CNPJ. Each item is
+      # { cnpj:, regime:, aliquota: } (only +cnpj+ is required). Rows are handled
+      # one by one; the result is a Types::CompanyBatchResult. +certificate_id+
+      # is the office certificate they will all issue with.
+      def create_batch(items, certificate_id: nil)
+        body = { items: items }
+        body[:certificateId] = certificate_id unless certificate_id.nil?
+        @t.request("POST", "/companies/batch", json: body, type: Types::CompanyBatchResult)
+      end
+
+      # +proxyStatus+ (office mode): unknown, ok or problem.
+      def list(limit: nil, cursor: nil, proxyStatus: nil)
         @t.list_page(
           "/companies",
-          { limit: limit, cursor: cursor },
+          { limit: limit, cursor: cursor, proxyStatus: proxyStatus },
           mapper: ->(item) { Types::Company.from_wire(item) }
         )
       end
 
-      def iterate(limit: nil, cursor: nil, &block)
+      def iterate(limit: nil, cursor: nil, proxyStatus: nil, &block)
         @t.iterate(
           "/companies",
-          { limit: limit, cursor: cursor },
+          { limit: limit, cursor: cursor, proxyStatus: proxyStatus },
           mapper: ->(item) { Types::Company.from_wire(item) },
           &block
         )
@@ -29,7 +41,8 @@ module CorvoNfse
         @t.request("GET", "/companies/#{Util.enc(id)}", type: Types::Company)
       end
 
-      # The CNPJ (+taxId+) cannot be changed, so it is not sent.
+      # The CNPJ (+taxId+) cannot be changed, so it is not sent. +certificateId:+
+      # picks the certificate the company issues with; nil detaches an office one.
       def update(id, **params)
         params = params.reject { |key, _| key.to_s == "taxId" }
         @t.request("PATCH", "/companies/#{Util.enc(id)}", json: params, type: Types::Company)

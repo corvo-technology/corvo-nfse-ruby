@@ -29,5 +29,7 @@ require_relative "corvo_nfse/resources/schedules"
 require_relative "corvo_nfse/resources/imports"
 require_relative "corvo_nfse/resources/fiscal"
 require_relative "corvo_nfse/resources/integrations"
+require_relative "corvo_nfse/resources/settings"
+require_relative "corvo_nfse/resources/nfe_marketplaces"
 
 require_relative "corvo_nfse/client"

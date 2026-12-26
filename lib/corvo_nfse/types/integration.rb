@@ -5,7 +5,8 @@ module CorvoNfse
     # A payment platform Corvo can connect to. +credentialFields+ and
     # +webhookInstructions+ stay raw wire values.
     IntegrationProvider = define_data(
-      :id, :name, :version, :supportedFlows, :credentialFields, :webhookInstructions
+      :id, :name, :version, :supportedFlows, :credentialFields, :webhookInstructions,
+      added: %i[webhookEvents]
     )
 
     # A connection to a payment platform. +state+: draft, active, paused,

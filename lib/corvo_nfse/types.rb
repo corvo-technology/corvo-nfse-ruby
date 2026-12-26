@@ -80,17 +80,28 @@ module CorvoNfse
     end
 
     # Define an immutable wire type with the shared from_wire/to_wire helpers.
-    def self.define_data(*members, &blk)
-      Data.define(*members) do
+    #
+    # +added+ are members a later API contract introduced. They go last and
+    # default to +nil+, so code that builds the type without them keeps working.
+    def self.define_data(*members, added: [], &blk)
+      type = Data.define(*members, *added) do
         extend ModelMethods
         include InstanceMethods
         class_eval(&blk) if blk
       end
+      return type if added.empty?
+
+      defaults = added.to_h { |m| [m, nil] }
+      type.prepend(Module.new do
+        define_method(:initialize) { |**given| super(**defaults, **given) }
+      end)
+      type
     end
   end
 end
 
 require_relative "types/common"
+require_relative "types/office"
 require_relative "types/company"
 require_relative "types/invoice"
 require_relative "types/nfe"

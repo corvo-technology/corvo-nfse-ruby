@@ -18,8 +18,13 @@ module CorvoNfse
       :cancellationReason, :cancellationDescription, :cancelledAt,
       :cancellationRequestedAt,
       # Set on a substitute invoice / by the national portal.
-      :substitutesInvoiceId, :substitutionDescription, :portalFlag
-    )
+      :substitutesInvoiceId, :substitutionDescription, :portalFlag,
+      # +certificate+ that signed, who asked for the note (+authorizedBy+) and
+      # the MEI limit +warnings+.
+      added: %i[certificate authorizedBy warnings type]
+    ) do
+      nested certificate: SigningCertificate, authorizedBy: InvoiceRequester, warnings: MeiLimitWarning
+    end
 
     # The ten invoice statuses of the contract. Treat +status+ as an open string
     # anyway: new values can appear.
@@ -78,7 +83,9 @@ module CorvoNfse
     InvoiceReviewResult = define_data(:results)
 
     # Whether the national NFS-e portal is answering for this environment.
-    PortalStatus = define_data(:available, :environment, :since, :retryAt)
+    # +authorities+ (NF-e) and +connection+ (what the probes see) are raw wire
+    # values.
+    PortalStatus = define_data(:available, :environment, :since, :retryAt, added: %i[authorities connection])
 
     # A time-limited signed download URL for a generated document.
     InvoiceDownloadUrl = define_data(
